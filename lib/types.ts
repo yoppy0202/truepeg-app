@@ -66,6 +66,8 @@ export type BoardRow = {
   refAgeSec: number | null;
   /** 採用プールの最後の約定の区間 */
   poolLastTrade: TradeBucket;
+  /** 1 株あたりが参照価格と 20% 以上離れている（Unreliable pool price の印） */
+  unreliable: boolean;
   /** 予定されている倍率の変更までの残り秒（予定ありのときだけ） */
   secondsToChange: number | null;
   /** プール残高が $10k 未満で価格に使えない */

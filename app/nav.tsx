@@ -8,6 +8,7 @@ export function Nav() {
       <Link href="/flow">Flow</Link>
       <Link href="/check">Check a trade</Link>
       <Link href="/glossary">Glossary</Link>
+      <Link href="/method">How it works</Link>
     </nav>
   );
 }

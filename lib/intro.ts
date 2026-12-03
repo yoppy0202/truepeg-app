@@ -1,5 +1,5 @@
 // 一覧の先頭の説明。数値はその時点の実測から作る（固定の文言にしない）。
-import { pctAbs } from "./format";
+import { pctAbs, pctRange } from "./format";
 import type { BoardRow } from "./types";
 
 const PREFERRED = "STRCx";
@@ -14,8 +14,17 @@ function complete(r: BoardRow | undefined | null): r is BoardRow & {
   return !!r && r.perShare !== null && !!r.multiplier && !!r.reference && r.deviationBps !== null && r.rawDeviationBps !== null;
 }
 
-/** STRCx（補正の効きが分かる例）。使えないときは、補正の効きが最も大きい銘柄。何も使えなければ null */
+const BIG_MULTIPLIER = 1.05;
+
+/**
+ * 例にする銘柄。倍率が 1.05 以上で判定が In line の銘柄があれば、その中で補正の効きが最も大きいもの。
+ * 無ければ STRCx。それも使えないときは、補正の効きが最も大きい銘柄。何も使えなければ null
+ */
 export function pickExample(rows: BoardRow[]): BoardRow | null {
+  const effect = (b: BoardRow) => Math.abs((b.rawDeviationBps as number) - (b.deviationBps as number));
+  const inLine = rows.filter((r) => complete(r) && r.verdict === "in band" && r.multiplier!.effective >= BIG_MULTIPLIER);
+  inLine.sort((a, b) => effect(b) - effect(a));
+  if (inLine[0]) return inLine[0];
   const pref = rows.find((r) => r.ticker === PREFERRED);
   if (complete(pref)) return pref;
   const ok = rows.filter(complete);
@@ -36,6 +45,6 @@ export function introExample(rows: BoardRow[]): string | null {
   const dir = r.rawDeviationBps >= 0 ? "above" : "below";
   return (
     `Tokenized stocks on Solana carry a multiplier for dividends and splits. Ignore it and ${r.ticker} looks ${rawText} ${dir} the stock. ` +
-    `Apply it and the gap is ${pctAbs(r.deviationBps)}.`
+    `Apply it and the gap is ${pctAbs(r.deviationBps)} (${pctRange(r.bandBps)}).`
   );
 }

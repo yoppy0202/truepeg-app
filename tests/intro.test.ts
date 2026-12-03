@@ -15,7 +15,7 @@ function row(ticker: string, poolPrice: number | null, mult: number, refPrice: n
     perShare: ps, reference: r, deviationBps: dev, rawDeviationBps: poolPrice !== null && r ? (poolPrice / r.price - 1) * 1e4 : null,
     verdict: dev === null || !r ? "not comparable" : Math.abs(dev) <= r.bandBps ? "in band" : "outside band", why: null,
     bandBps: r ? r.bandBps : null, exchangeBps: r ? r.bandBps : null, timeBps: r ? 0 : null, refAgeSec: r ? 300 : null, poolLastTrade: "5m", secondsToChange: null,
-    thinPool: false, thin: false, old: false, tradesH1: 10,
+    thinPool: false, thin: false, old: false, tradesH1: 10, unreliable: false,
   };
 }
 
@@ -24,7 +24,7 @@ describe("一覧の先頭の説明（実測の 1 例）", () => {
     const s = introExample([row("NVDAx", 152, 1.00282, 151.5), row("STRCx", 109.483, 1.10916, 98.69)])!;
     expect(s).toContain("STRCx");
     expect(s).toContain("Ignore it and STRCx looks 10.9% above the stock.");
-    expect(s).toContain("Apply it and the gap is 0.02%.");
+    expect(s).toContain("Apply it and the gap is 0.02% (± 0.37%).");
     expect(s).not.toContain("bps");
   });
 

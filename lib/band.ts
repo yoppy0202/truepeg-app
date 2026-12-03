@@ -104,3 +104,9 @@ export function verdictLabel(v: Verdict, deviationBps: number | null): VerdictLa
   if (v === "outside band" && deviationBps !== null) return deviationBps > 0 ? "Premium" : "Discount";
   return "Not comparable";
 }
+
+/** 採用プールの 1 株あたりが参照価格とこれ以上（割合）離れているときは、プール価格が当てにならない印を付ける */
+export const UNRELIABLE_GAP = 0.2;
+export function isUnreliable(perShare: number | null, refPrice: number | null): boolean {
+  return perShare !== null && refPrice !== null && refPrice > 0 && Math.abs(perShare - refPrice) >= UNRELIABLE_GAP * refPrice;
+}

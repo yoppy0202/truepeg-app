@@ -42,11 +42,29 @@ export function collectLedgerMints(detail: unknown): Set<string> {
 }
 
 type SearchPool = {
-  attributes?: { address?: string; name?: string; reserve_in_usd?: string | number | null };
+  attributes?: {
+    address?: string;
+    name?: string;
+    reserve_in_usd?: string | number | null;
+    transactions?: { h1?: { buys?: number; sells?: number } };
+  };
   relationships?: { base_token?: { data?: { id?: string } } };
 };
 
-export type PoolCandidate = { address: string; name: string; quote: string; reserve: number; mint: string | null };
+export type PoolCandidate = {
+  address: string;
+  name: string;
+  quote: string;
+  reserve: number;
+  mint: string | null;
+  /** 直近 1 時間の約定数（買い + 売り）。分からなければ null */
+  tradesH1: number | null;
+};
+
+const tradesOf = (a: NonNullable<SearchPool["attributes"]>): number | null => {
+  const h1 = a.transactions?.h1;
+  return h1 ? (h1.buys ?? 0) + (h1.sells ?? 0) : null;
+};
 
 /** 名前検索の応答から、「<ticker> / <quote>」のプールだけを取り出す */
 export function poolCandidates(ticker: string, data: SearchPool[]): PoolCandidate[] {
@@ -63,17 +81,24 @@ export function poolCandidates(ticker: string, data: SearchPool[]): PoolCandidat
       quote,
       reserve: Number(a.reserve_in_usd) || 0,
       mint: id ? id.split("_").slice(1).join("_") || null : null,
+      tradesH1: tradesOf(a),
     });
   }
   return out;
 }
 
-/** 本物の mint のうち、USD 建てで残高が最大のプールを選ぶ。条件を満たすものが無ければ null */
+/**
+ * 本物の mint の USD 建てプール（残高 $10k 以上）から 1 つ選ぶ。
+ * 「直近 1 時間に約定があるプールの中で残高が最大」。約定のあるプールが 1 つも無ければ「残高が最大」に戻す（その行は Stale price のまま）。
+ * 理由（2026-12-03 の実測）: CoinGecko の残高（reserve_in_usd）は、実際には空のプールでも大きく出ることがある。
+ * CMCSAx の Orca プールは CoinGecko で $157,014 だが、ボールトの実残高は約 $0.06・アクティブな流動性 0・24 時間の約定 0 件で、価格は市場の 1,600 倍だった。
+ * 条件を満たすものが無ければ null
+ */
 export function pickPool(cands: PoolCandidate[], ledgerMints: ReadonlySet<string>): PoolCandidate | null {
   const ok = cands
     .filter((c) => isGenuineXStock(c.mint, ledgerMints) && USD_QUOTES.has(c.quote) && c.reserve >= MIN_RESERVE_USD)
     .sort((a, b) => b.reserve - a.reserve);
-  return ok[0] ?? null;
+  return ok.find((c) => (c.tradesH1 ?? 0) > 0) ?? ok[0] ?? null;
 }
 
 /** ある mint のトークン別プール一覧（/tokens/{mint}/pools）から、その mint を base に持つプールだけを取り出す */
@@ -83,7 +108,7 @@ export function mintPoolCandidates(mint: string, data: SearchPool[]): PoolCandid
     const a = d.attributes ?? {};
     if (!a.address || d.relationships?.base_token?.data?.id !== `solana_${mint}`) continue;
     const name = a.name ?? "";
-    out.push({ address: a.address, name, quote: name.split(" / ")[1]?.split(" ")[0] ?? "", reserve: Number(a.reserve_in_usd) || 0, mint });
+    out.push({ address: a.address, name, quote: name.split(" / ")[1]?.split(" ")[0] ?? "", reserve: Number(a.reserve_in_usd) || 0, mint, tradesH1: tradesOf(a) });
   }
   return out;
 }

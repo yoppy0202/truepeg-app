@@ -86,17 +86,17 @@ export function attentionCount(items: CheckItem[]): number {
   return items.filter((c) => c.level !== "OK").length;
 }
 
-export type LadderRow = { usd: number; label: string; costBps: number | null };
+export type LadderRow = { usd: number; label: string; impactBps: number | null };
 
 /** Size ladder の行。向きにかかわらず「不利な差」で判定する: Sell は受取が参照より低い、Buy は支払が参照より高い */
 export const adverseBps = (side: "sell" | "buy", costBps: number): number => (side === "sell" ? -costBps : costBps);
 
-/** 4 つの額のうち、不利な差が 0.30% 以内の最大の額。見積もりが取れない額（costBps が null）は数えない。無ければ null */
+/** 4 つの額のうち、Price impact（採用プールの現在価格からの不利な動き）が 0.30% 以内の最大の額。見積もりが取れない額は数えない。無ければ null */
 export function largestWithin(rows: LadderRow[], side: "sell" | "buy", limitPct = THRESHOLDS.ladderPct): number | null {
   let best: number | null = null;
   for (const r of rows) {
-    if (r.costBps === null) continue;
-    if (adverseBps(side, r.costBps) <= limitPct * 100 && (best === null || r.usd > best)) best = r.usd;
+    if (r.impactBps === null) continue;
+    if (adverseBps(side, r.impactBps) <= limitPct * 100 && (best === null || r.usd > best)) best = r.usd;
   }
   return best;
 }
