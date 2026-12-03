@@ -9,7 +9,7 @@ import example from "@/data/brkb_36h.json";
 type Hour = { t: number; token: number; futures: number; diffBps: number; volumeUsd: number };
 const hours = example.hours as Hour[];
 
-/** BRK.Bx, 36 hours: top = hourly volume (log-scale bars), bottom = token minus futures (bps) */
+/** BRK.Bx, 36 hours: top = hourly volume (log-scale bars), bottom = token minus futures (%) */
 function Chart() {
   const W = 960, pad = { l: 56, r: 12, t: 12, b: 28 }, h1 = 140, h2 = 120, gap = 28;
   const H = pad.t + h1 + gap + h2 + pad.b;
@@ -41,14 +41,14 @@ function Chart() {
         {[-50, 50].map((d) => (
           <g key={d}>
             <line x1={pad.l} x2={W - pad.r} y1={yd(d)} y2={yd(d)} stroke="var(--line)" strokeDasharray="3 3" />
-            <text x={pad.l - 6} y={yd(d) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{d > 0 ? "+" : ""}{d}</text>
+            <text x={pad.l - 6} y={yd(d) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{d > 0 ? "+" : "−"}{(Math.abs(d) / 100).toFixed(2)}%</text>
           </g>
         ))}
         <text x={pad.l - 6} y={yd(0) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">0</text>
         {hours.map((h, i) => (
           <rect key={h.t} x={r2(x(i) + 1)} y={r2(Math.min(yd(0), yd(h.diffBps)))} width={r2(bw - 2)} height={r2(Math.abs(yd(h.diffBps) - yd(0)))} fill={h.diffBps >= 0 ? "var(--good)" : "var(--bad)"} />
         ))}
-        <text x={pad.l} y={pad.t + h1 + gap - 6} fontSize="11" fill="var(--muted)">Token minus futures (bps, Binance)</text>
+        <text x={pad.l} y={pad.t + h1 + gap - 6} fontSize="11" fill="var(--muted)">Token minus futures (%, Binance)</text>
         {hours.map((h, i) =>
           i % 6 === 0 ? (
             <text key={h.t} x={r2(x(i) + bw / 2)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--muted)">
@@ -69,17 +69,17 @@ const ago = (sec: number | null, now: number) => {
 
 type SortKey = "symbol" | "pools" | "reserve" | "vol24" | "ownReserve" | "ratio";
 const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: "symbol", label: "Quote token" },
-  { key: "pools", label: "Pools quoted in it" },
-  { key: "reserve", label: "Total reserves" },
+  { key: "symbol", label: "Token" },
+  { key: "pools", label: "Pools paired against it" },
+  { key: "reserve", label: "Total liquidity" },
   { key: "vol24", label: "Total 24h volume" },
-  { key: "ownReserve", label: "Own USD pool reserves" },
-  { key: "ratio", label: "Volume ÷ own reserves" },
+  { key: "ownReserve", label: "Token liquidity (USD pools)" },
+  { key: "ratio", label: "Turnover vs liquidity" },
 ];
 
 export default function FlowPage() {
   const [f, setF] = useState<Flow | null>(null);
-  // default: Volume ÷ own reserves, largest first (rows without a ratio go last)
+  // default: Turnover vs liquidity, largest first (rows without a ratio go last)
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "ratio", dir: -1 });
   const stocks = useMemo(() => {
     if (!f) return [] as FlowStock[];
@@ -114,7 +114,7 @@ export default function FlowPage() {
       <Nav />
       <h1>Flow</h1>
       <p className="sub">
-        Pools that are quoted in a stock token (meme / stock pairs). For each stock token: the 24-hour volume that flowed through those pools, divided by the reserves of the stock token&apos;s own USD pool.
+        Pools that are quoted in a stock token (meme / stock pairs). For each stock token: the 24-hour volume that flowed through those pools, divided by the stock token&apos;s own USD liquidity (turnover vs liquidity).
       </p>
       {err && <p className="bad">Failed to load: {err}</p>}
       {!f && !err && <p className="dim">Loading… (5 pages are fetched, a few seconds)</p>}
@@ -135,7 +135,7 @@ export default function FlowPage() {
               <tbody>
                 {stocks.map((s) => (
                   <tr key={s.mint ?? s.symbol}>
-                    <td>{s.tracked ? <a href={`/token/${encodeURIComponent(s.symbol)}`}><strong>{s.symbol}</strong></a> : <span className="dim">{s.symbol} (not a ledger xStock)</span>}</td>
+                    <td>{s.tracked ? <a href={`/token/${encodeURIComponent(s.symbol)}`}><strong>{s.symbol}</strong></a> : <span className="dim">{s.symbol} (not in CoinGecko&apos;s RWA list)</span>}</td>
                     <td>{s.pools}</td>
                     <td>{usd(s.reserve, 0)}</td>
                     <td>{usd(s.vol24, 0)}</td>
@@ -147,13 +147,13 @@ export default function FlowPage() {
             </table>
           </div>
           <p className="notes">
-            Top {f.pages} pages by reserves (up to 500 pools). Sorted by volume ÷ own reserves by default; click a column header to sort. Quote tokens are matched to the CoinGecko RWA ledger (issuer xStocks, mint starts with Xs). &quot;Not a ledger xStock&quot; = a stock token we cannot confirm as genuine, so no ratio is shown; a ledger xStock without a USD pool of $10k+ reserves also shows no ratio.{f.stale && " Some pages are from an older cache."}
+            Top {f.pages} pages by liquidity (up to 500 pools). Sorted by turnover vs liquidity by default; click a column header to sort. Tokens are matched to CoinGecko&apos;s RWA list (issuer xStocks, mint starts with Xs). &quot;Not in CoinGecko&apos;s RWA list&quot; = a stock token we cannot confirm as genuine, so no ratio is shown; a listed xStock without a USD pool of $10k+ liquidity also shows no ratio.{f.stale && " Some pages are from an older cache."}
           </p>
 
           <h2>Stock-quoted pools created in the last 24 hours ({f.recent.length})</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Pool</th><th>DEX</th><th>Created</th><th>Reserves</th><th>24h volume</th></tr></thead>
+              <thead><tr><th>Pool</th><th>DEX</th><th>Created</th><th>Liquidity</th><th>24h volume</th></tr></thead>
               <tbody>
                 {f.recent.slice(0, 40).map((p) => (
                   <tr key={p.address}>
@@ -163,7 +163,7 @@ export default function FlowPage() {
               </tbody>
             </table>
           </div>
-          <p className="notes">Only pools inside the top {f.pages} pages by reserves; created within the last 24 hours.</p>
+          <p className="notes">Only pools inside the top {f.pages} pages by liquidity; created within the last 24 hours.</p>
         </>
       )}
 
@@ -171,7 +171,7 @@ export default function FlowPage() {
       <Chart />
       <p>
         Hourly volume across the genuine BRK.Bx pools was $18 to $2,580 before 23:00Z on 12-01, then $11.0M in the 23:00Z hour. In the same hour the Binance perpetual also moved from $576.74 to $565.91 (-1.9%).
-        The gap between the token (median across the genuine pools) and the futures stayed between -41 and +50 bps over the whole 36 hours.
+        The gap between the token (median across the genuine pools) and the futures stayed between −0.41% and +0.50% over the whole 36 hours.
       </p>
       <p className="notes">
         Sources: token side = CoinGecko onchain API (8 genuine BRK.Bx pools, median of hourly closes, fetched 2026-12-02 22:25 UTC). Futures = Binance public API (BRKBUSDT perpetual, hourly close). Volume = sum over the same 8 pools. A single case; not trading advice.

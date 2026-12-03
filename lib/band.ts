@@ -96,3 +96,11 @@ export function judge(i: JudgeInput): Judgement {
     why: null,
   };
 }
+
+/** 画面の判定の言葉。Premium / Discount は誤差の範囲（confidence）の外側のときだけ */
+export type VerdictLabel = "In line" | "Premium" | "Discount" | "Not comparable";
+export function verdictLabel(v: Verdict, deviationBps: number | null): VerdictLabel {
+  if (v === "in band") return "In line";
+  if (v === "outside band" && deviationBps !== null) return deviationBps > 0 ? "Premium" : "Discount";
+  return "Not comparable";
+}

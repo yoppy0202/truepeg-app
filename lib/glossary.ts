@@ -1,0 +1,31 @@
+// 画面の用語と 1 行の説明。ツールチップと /glossary は同じ文を使う（正本: WORDING_truepeg_v1.md）。
+export const GLOSSARY = [
+  ["Price per share", "Pool price divided by the token's multiplier, so it is comparable with one share of the stock."],
+  ["Reference price", "Median of the five most-traded perpetual futures for this stock. The ± range (confidence) covers differences between venues and how old the quotes are."],
+  ["Confidence", "The ± range around the reference price. It covers differences between venues and how old the quotes are."],
+  ["Premium / Discount", "How far the token trades above (premium) or below (discount) the reference price."],
+  ["In line", "\"In line\" means the gap is smaller than the confidence range, so it may not be real."],
+  ["Without multiplier", "The gap you would see if the multiplier were ignored, as many trackers do."],
+  ["Multiplier", "Set onchain by the issuer. It grows with reinvested dividends and changes with stock splits."],
+  ["Next multiplier", "A new multiplier already published onchain, with its activation time."],
+  ["Liquidity", "USD value of the tokens in the pool."],
+  ["Low liquidity", "Under $50k in the main pool. Prices here move easily and may not be tradable at size."],
+  ["Stale price", "No trade in the last hour. The price shown is the last trade, not a live quote."],
+  ["Market hours", "US stock market hours. Outside them the stock itself does not trade."],
+  ["Updated", "Pool prices and futures are taken together at this time."],
+  ["Price spread across pools", "Highest minus lowest price among active pools with at least $10k liquidity."],
+  ["Cost vs reference price", "What you lose against the reference price at this size: pool premium/discount plus price impact."],
+  ["Onchain balance", "The token amount stored onchain. It does not change when the multiplier changes."],
+  ["Displayed balance (shares)", "Onchain balance × multiplier. This is what wallets show."],
+  ["Pools paired against it", "Pools where another token (often a memecoin) is priced in this stock token instead of SOL or USDC."],
+  ["Turnover vs liquidity", "24h volume of the pools paired against this token, divided by the token's own USD liquidity. High values mean heavy flow through a small pool."],
+  ["Quote age", "Seconds since a futures market last traded. CoinGecko republishes each futures row about every 10 minutes."],
+  ["Txn (1h)", "Number of trades (buys plus sells) in the pool in the last hour."],
+] as const;
+
+export type Term = (typeof GLOSSARY)[number][0];
+
+const MAP: Record<string, string> = Object.fromEntries(GLOSSARY);
+
+/** 用語 → 1 行の説明（ツールチップ用）。未登録なら undefined */
+export const tip = (term: Term | string): string | undefined => MAP[term];

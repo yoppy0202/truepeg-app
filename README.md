@@ -1,27 +1,32 @@
 # TruePeg (working name)
 
-Corrected, error-banded fair value for tokenized stocks on Solana.
+Is this tokenized stock priced right? Corrected prices for tokenized stocks on Solana, with a confidence range, and a pre-trade check.
 
 The same tokenized stock can show different prices on different sites. Three things cause most of it, and none of them is the stock moving:
 
-1. **Dividend / split multipliers.** xStocks are Token-2022 tokens with a `scaledUiAmountConfig` extension. One token is not one share: the on-chain multiplier says how many shares one token represents. After a 10-for-1 split of NFLX the raw pool price was about $600 while the stock traded near $60.
+1. **Dividend / split multipliers.** xStocks are Token-2022 tokens with a `scaledUiAmountConfig` extension. One token is not one share: the onchain multiplier says how many shares one token represents. After a 10-for-1 split of NFLX the raw pool price was about $600 while the stock traded near $60.
 2. **Stale reference prices.** US markets are closed most of the week, so a comparison against the underlying often uses a closing price that is hours or days old.
 3. **Look-alike tokens.** Searching by name returns fake tokens (a "BRK.Bx" pool with $4.9M of liquidity priced at $0.01).
 
-TruePeg divides each pool price by the *effective* on-chain multiplier, compares it with 24/7 perpetual futures, and shows an error band. A deviation inside the band is reported as *in band*, not as a signal. Tickers are built from CoinGecko's RWA ledger (issuer xStocks, Solana mint starting with `Xs`); look-alike tokens are never used.
+TruePeg divides each pool price by the *effective* onchain multiplier, compares it with 24/7 perpetual futures, and tells you when a gap is too small to be real. Tokens are built from CoinGecko's RWA list (issuer xStocks, Solana mint starting with `Xs`); look-alike tokens are never used.
 
-**Error band** = max(10 bps, min–max across the top-5 futures markets) **+ time gap**. CoinGecko republishes each futures row about every 10 minutes, so the reference is up to ~10 minutes older than the live pool price (shown as *reference age*). The time gap is the pool's own price move over the shortest window (5, 15 or 30 min) that covers the reference age, plus — if the pool's last trade was not within 5 minutes — its move over that window (all from `/pools/multi`, no extra calls). **Verdict**: `in band` / `outside band` / `not comparable` (no reference, time gap unknown, thin pool under $50k, or no trade in the last hour).
+**Reference price ± confidence.** The reference price is the median of the five most-traded perpetual futures that traded in the last 15 minutes. The confidence range is `max(0.10%, spread across those five markets) + quote age effect`. CoinGecko republishes each futures row about every 10 minutes, so the reference is up to about 10 minutes older than the live pool price (shown as *Quote age*). The quote age effect is the pool's own price move over the shortest window (5, 15 or 30 minutes) that covers the quote age, plus, if the pool's last trade was not within 5 minutes, its move over that window (all from `/pools/multi`, no extra calls).
 
-> Not investment advice. TruePeg does not place trades, does not generate signals, and makes no claim about returns.
+**Verdict.** `In line` (the gap is smaller than the confidence range, so it may not be real), `Premium` / `Discount` (outside it; the token trades above / below the reference price) or `Not comparable` (no reference, quote age effect unknown, low liquidity under $50k, or stale price: no trade in the last hour).
+
+> Not financial advice. TruePeg does not place trades, does not generate signals, and makes no claim about returns. It never says to buy, sell or wait.
 
 ## Screens
 
 | Screen | What it shows |
 |---|---|
-| **Board** `/` | All tracked xStocks: per-share price (after the multiplier), futures reference ± error band and its age, verdict and deviation, the deviation *before* correction, the multiplier and any scheduled change, pool reserves, US market state. `thin` / `stale` tags mark prices that should not be over-read. The intro line shows a live example computed from the current data. |
-| **Token** `/token/[ticker]` | Every pool of the token (price, reserves, volume, trades in the last hour) and the spread between pools (only pools with $10k+ reserves and a trade in the last hour; "no comparable pools" otherwise); the futures used as the reference and their ages; the multiplier now and next; Jupiter sell quotes for $1k and $10k. |
-| **Flow** `/flow` | Pools quoted in a stock token (meme / stock pairs): per stock token, 24h volume ÷ the reserves of its own USD pool; pools created in the last 24 hours; a 36-hour BRK.Bx example. |
-| **My holdings** `/holdings` | Paste an address (TruePeg never asks you to connect a wallet; everything is read-only): raw amount, multiplier, shares, corrected value, value at the reference, and a sell quote. If the whole position cannot be quoted, the largest of $100k / $10k / $1k that can be quoted is shown. |
+| **Board** `/` | Every tracked xStock: price per share (after the multiplier), reference price ± confidence and its quote age, premium / discount, the gap without the multiplier, the multiplier and the next multiplier, liquidity, and US market hours. `Low liquidity` / `Stale price` tags mark prices that should not be over-read. The first lines show a live example computed from the current data. |
+| **Token** `/token/[ticker]` | Every pool of the token (price, liquidity, volume, trades in the last hour) and the price spread across active pools; the reference price sources and their quote ages; the multiplier now and next; Jupiter sell quotes for $1k and $10k. |
+| **Flow** `/flow` | Pools paired against a stock token (meme / stock pairs): per stock token, 24h volume divided by the token's own USD liquidity (turnover vs liquidity, sortable); pools created in the last 24 hours; a 36-hour BRK.Bx example. |
+| **Check a trade** `/check` | Pick a token, Sell / Buy and a USD amount. Five checks (market hours, liquidity, price freshness, next multiplier, flow through the token), each `OK` / `Caution` / `Warning` with a one-line reason and the thresholds on screen; the cost at your size from a Jupiter quote (Sell: token → USDC, Buy: USDC → token) against the reference price; and a size ladder ($1k, $10k, $100k and your amount) ending with the largest size within 0.30% of the reference price. Optionally paste an address to list the xStocks it holds and fill the form from a row. |
+| **Glossary** `/glossary` | One line for every term. The same lines appear as tooltips on the other pages. |
+
+**TruePeg never asks you to connect a wallet. Paste an address; everything is read-only.**
 
 Screenshots: `docs/screenshots/` (to be added before submission).
 
@@ -49,48 +54,48 @@ Environment variables are read on the server only and are never sent to the brow
 
 ## How CoinGecko API is used
 
-All calls are server-side, cached, and budgeted. Prices and futures are fetched together as one snapshot and cached for 120 seconds, so a deviation is never computed from a stale half. If CoinGecko cannot be reached or the daily call budget is used up, the last snapshot is shown with its timestamp (nothing is invented).
+All calls are server-side, cached, and budgeted. Prices and futures are fetched together as one snapshot and cached for 120 seconds, so a gap is never computed from a stale half. If CoinGecko cannot be reached or the daily call budget is used up, the last snapshot is shown with its time (nothing is invented). Check a trade makes no CoinGecko call of its own: it reads the Board snapshot and the Flow cache.
 
 | Endpoint | Role |
 |---|---|
-| `/rwas/markets?issuer=xstocks-ecosystem` | The xStocks entries of the RWA ledger (129 at 2026-12-03; cached 24 h) |
+| `/rwas/markets?issuer=xstocks-ecosystem` | The xStocks entries of the RWA list (129 at 2026-12-03; cached 24 h) |
 | `/rwas/{id}?tokens=true` | Solana mint of each xStock (126 have an `Xs` mint; cached 24 h) |
-| `/onchain/networks/solana/tokens/multi/{mints}?include=top_pools` | Display name and largest pool of each mint, 30 per call (cached 6 h) |
-| `/onchain/networks/solana/tokens/{mint}/pools` | All pools of a mint: used to pick the USD pool with $10k+ reserves (cached 6 h), and in the Token view |
-| `/onchain/networks/solana/pools/multi/{addresses}` | Price, reserves, trade counts and price changes (m5/m15/m30/h1) of the main pool of every ticker, 30 per call |
-| `/derivatives?rwa_ids=…&contract_type=perpetual&per_page=250` | Perpetual futures for all tickers, paginated (about 7 pages for 29 tickers). Used as the 24/7 reference |
-| `/onchain/networks/solana/tokens/{mint}/pools` | All pools of one token (Token view) |
-| `/onchain/pools/megafilter?quote_token_preset=rwa_stock` | Pools quoted in a stock token (Flow view; 5 pages, cached 5 min) |
+| `/onchain/networks/solana/tokens/multi/{mints}?include=top_pools` | Display name and a largest pool of each mint, 30 per call (cached 6 h) |
+| `/onchain/networks/solana/tokens/{mint}/pools` | All pools of a mint: used to pick the USD pool with $10k+ liquidity (cached 6 h), and in the Token view |
+| `/onchain/networks/solana/pools/multi/{addresses}` | Price, liquidity, trade counts and price changes (m5/m15/m30/h1) of the main pool of every token, 30 per call |
+| `/derivatives?rwa_ids=…&contract_type=perpetual&per_page=250` | Perpetual futures for all tokens, paginated (about 7 pages). Used as the 24/7 reference |
+| `/onchain/pools/megafilter?quote_token_preset=rwa_stock` | Pools paired against a stock token (Flow view; 5 pages, cached 5 min) |
 
-A Board refresh costs about 8 calls (1 pool call + about 7 futures pages) per 120 seconds. Discovering tickers from the ledger costs about 170 calls on first load (1 + 129 + 5 + about 32), then is cached for 6–24 hours.
+A Board refresh costs about 8 calls (1 pool call + about 7 futures pages) per 120 seconds. Discovering tokens from the RWA list costs about 230 calls on first load (1 + 129 + 5 + about 84 pool lists), then is cached for 6–24 hours.
 
 Data by CoinGecko API.
 
 ## How Solana is used
 
-- **Multiplier from the chain.** The mint account of each xStock is read with `getMultipleAccounts` (`jsonParsed`). The Token-2022 `scaledUiAmountConfig` extension gives `multiplier`, `newMultiplier` and `newMultiplierEffectiveTimestamp`. The effective multiplier is `newMultiplier` once its timestamp has passed, otherwise `multiplier`. A change is "scheduled" when the timestamp is in the future and the value differs, so upcoming changes are visible on-chain before they take effect.
-- **Wallet holdings.** The holdings view reads Token-2022 token accounts with `getTokenAccountsByOwner`. For a scaled-UI-amount token the RPC `uiAmount` already includes the multiplier, so shares are computed from the raw `amount` (`amount ÷ 10^decimals × effective multiplier`); `uiAmount` is never multiplied again.
-- **No wallet connection.** TruePeg never asks you to connect a wallet. Paste an address; everything is read-only. The app has no wallet-adapter dependency and never asks for a signature or a transaction.
+- **Multiplier from the chain.** The mint account of each xStock is read with `getMultipleAccounts` (`jsonParsed`). The Token-2022 `scaledUiAmountConfig` extension gives `multiplier`, `newMultiplier` and `newMultiplierEffectiveTimestamp`. The effective multiplier is `newMultiplier` once its timestamp has passed, otherwise `multiplier`. A next multiplier is shown when the timestamp is in the future and the value differs, so upcoming changes are visible onchain before they take effect.
+- **Holdings of an address.** Check a trade reads Token-2022 token accounts with `getTokenAccountsByOwner`. For a scaled-UI-amount token the RPC `uiAmount` already includes the multiplier, so the displayed balance is computed from the raw `amount` (`amount ÷ 10^decimals × effective multiplier`); `uiAmount` is never multiplied again.
+- **No wallet connection.** TruePeg never asks you to connect a wallet. Paste an address; everything is read-only. The app has no wallet dependency and never asks for a signature or a transaction.
 
 ## Other data sources
 
-- **Jupiter Swap API** (`GET https://api.jup.ag/swap/v2/order`, keyless): sell quotes, used only to show exit cost.
+- **Jupiter Swap API** (`GET https://api.jup.ag/swap/v2/order`, keyless): quotes for Check a trade and the Token view. Calls are serialized with a 2.2-second gap (under 0.5 requests per second) and the same (token, side, amount) is cached for 60 seconds.
 - **Binance public API**: hourly futures candles for the BRK.Bx example on the Flow page (static JSON in `data/`).
 
 ## Limits and cautions
 
-- **Futures are not the spot fair value.** A perpetual future carries its own basis, funding and venue differences; venues commonly differ by 15–20 bps. That is why the reference comes with an error band (min–max of the top 5 markets, at least ±10 bps, plus the time gap) and why a deviation inside the band is shown as `in band`. The time gap uses the pool's own moves, so it cannot see the futures moving while a pool is idle; such rows can read `outside band` with a time gap of 0.
-- **Pool prices are last-trade prices.** A thin pool (reserves under $50k) or a pool with no trades in the last hour can be far from where a fill would happen. Such rows are tagged `thin` / `stale` and are not highlighted.
-- **Jupiter quotes are reference values** at the moment of the request, not guaranteed fills. Large sizes can return no route ("insufficient liquidity").
-- **US market state** follows NYSE's official holiday and early-close calendar, checked through 2027-12-31. Nasdaq's extended hours on early-close days are unconfirmed.
+- **Futures are not the spot fair price of a stock.** A perpetual future carries its own basis, funding and venue differences; venues commonly differ by 0.15–0.20%. That is why the reference comes with a confidence range, and why a gap inside it is shown as `In line`. The quote age effect uses the pool's own moves, so it cannot see the futures moving while a pool is idle; such rows can read `Premium` / `Discount` with an effect of 0.
+- **Pool prices are last-trade prices.** A pool with low liquidity (under $50k) or with no trades in the last hour can be far from where a fill would happen. Such rows are tagged `Low liquidity` / `Stale price` and read `Not comparable`.
+- **Jupiter quotes are reference values** at the moment of the request, not guaranteed fills. Large sizes can return no route ("No route at this size").
+- **The 15-minute window around a multiplier change is TruePeg's choice.** xStocks' documentation advises pausing around an activation time for a brief window but gives no length.
+- **US market hours** follow NYSE's official holiday and early-close calendar, checked through 2027-12-31. Nasdaq's extended hours on early-close days are unconfirmed.
 - **Public RPC and API limits.** The default Solana RPC is rate-limited; set `SOLANA_RPC_URL` for anything beyond a demo.
-- Not investment advice; no trading signals.
+- Not financial advice; no trading signals.
 
 ## Project layout
 
 ```
 app/            Next.js App Router pages and API routes (server-side data access)
-lib/            coingecko (cache, budget), solana, universe, reference, fairvalue, snapshot, board, detail, flow, holdings, jupiter
+lib/            coingecko (cache, budget), solana, universe, reference, band, fairvalue, snapshot, board, detail, flow, jupiter, checks, check, glossary
 tests/          vitest unit tests (fixed data from real measurements)
 data/           static BRK.Bx 36-hour example
 ```

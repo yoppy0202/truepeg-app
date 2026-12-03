@@ -1,0 +1,110 @@
+// 取引前の確認（Checks 5 項目）と Size ladder。事実と数値だけを返す（売れ・買え・待て、とは言わない）。
+import type { TradeBucket } from "./band";
+import { marketInfo } from "./fairvalue";
+import { durationLabel } from "./format";
+import type { Multiplier } from "./types";
+
+export type Level = "OK" | "Caution" | "Warning";
+export type CheckItem = { key: "market" | "liquidity" | "freshness" | "multiplier" | "flow"; name: string; level: Level; reason: string };
+
+/** しきい値（画面の注記にそのまま書く） */
+export const THRESHOLDS = {
+  liquidityOk: 500_000,
+  liquidityCaution: 50_000,
+  /** 有効時刻の前後（秒）。xStocks の公式ドキュメントは「活性化の時刻の前後に、一時的に取引を止める」ことを勧めるが、分数は書いていない。15 分は TruePeg の置き方 */
+  multiplierWindowSec: 15 * 60,
+  multiplierSoonSec: 24 * 3600,
+  turnoverCaution: 1,
+  turnoverWarning: 10,
+  /** Size ladder: 参照価格に対する不利な差がこれ以内の最大の額（%） */
+  ladderPct: 0.3,
+} as const;
+
+const usdK = (x: number) => (x >= 1e6 ? `$${(x / 1e6).toFixed(2)}M` : `$${Math.round(x).toLocaleString("en-US")}`);
+
+export function marketCheck(nowMs: number): CheckItem {
+  const mi = marketInfo(nowMs);
+  if (mi.label === "Market open") return { key: "market", name: "Market hours", level: "OK", reason: "Market open" };
+  if (mi.label === "Market closed")
+    return {
+      key: "market",
+      name: "Market hours",
+      level: "Warning",
+      reason: mi.opensInMin === null ? "Market closed" : `Market closed · opens in ${durationLabel(mi.opensInMin)}`,
+    };
+  return { key: "market", name: "Market hours", level: "Caution", reason: mi.label };
+}
+
+/** 採用プールの流動性（USD）。境界: 500,000 以上 OK、50,000 以上 Caution、未満 Warning */
+export function liquidityCheck(liquidityUsd: number | null): CheckItem {
+  const name = "Liquidity (main pool)";
+  if (liquidityUsd === null) return { key: "liquidity", name, level: "Warning", reason: "Liquidity unavailable" };
+  const l: Level = liquidityUsd >= THRESHOLDS.liquidityOk ? "OK" : liquidityUsd >= THRESHOLDS.liquidityCaution ? "Caution" : "Warning";
+  return { key: "liquidity", name, level: l, reason: `${usdK(liquidityUsd)} in the main pool` };
+}
+
+/** 最後の約定。5 分以内 OK、1 時間以内 Caution、1 時間超 Warning */
+export function freshnessCheck(b: TradeBucket): CheckItem {
+  const name = "Price freshness (last trade)";
+  if (b === "5m") return { key: "freshness", name, level: "OK", reason: "Last trade within 5 minutes" };
+  if (b === "15m" || b === "30m" || b === "1h") return { key: "freshness", name, level: "Caution", reason: `Last trade within ${b === "15m" ? "15 minutes" : b === "30m" ? "30 minutes" : "1 hour"}` };
+  if (b === "over1h") return { key: "freshness", name, level: "Warning", reason: "No trade in the last hour" };
+  return { key: "freshness", name, level: "Caution", reason: "Last trade time unavailable" };
+}
+
+/** 倍率。予定なし OK、24 時間以内に有効 Caution、有効時刻の前後 15 分 Warning */
+export function multiplierCheck(m: Multiplier | null, nowSec: number): CheckItem {
+  const name = "Next multiplier";
+  if (!m) return { key: "multiplier", name, level: "Caution", reason: "Multiplier unavailable" };
+  const dt = m.effectiveAt > 0 ? m.effectiveAt - nowSec : null;
+  if (dt !== null && Math.abs(dt) <= THRESHOLDS.multiplierWindowSec && (m.pending || dt <= 0))
+    return {
+      key: "multiplier",
+      name,
+      level: "Warning",
+      reason: dt > 0 ? `New multiplier ${m.next?.toFixed(5)} activates in ${durationLabel(dt / 60)}` : `New multiplier activated ${durationLabel(-dt / 60)} ago`,
+    };
+  if (!m.pending) return { key: "multiplier", name, level: "OK", reason: "No change scheduled" };
+  const soon = (dt ?? Infinity) <= THRESHOLDS.multiplierSoonSec;
+  return {
+    key: "multiplier",
+    name,
+    level: soon ? "Caution" : "OK",
+    reason: `${m.next?.toFixed(5)} activates in ${durationLabel((dt ?? 0) / 60)}${soon ? "" : " (not within 24 hours)"}`,
+  };
+}
+
+/** このトークンを通る流れ（Turnover vs liquidity）。1 倍未満 OK、1 倍以上 Caution、10 倍以上 Warning。比が出せないときは流れが無いものとして OK */
+export function flowCheck(ratio: number | null): CheckItem {
+  const name = "Flow through this token (turnover vs liquidity)";
+  if (ratio === null) return { key: "flow", name, level: "OK", reason: "No flow data for pools paired against this token" };
+  const l: Level = ratio >= THRESHOLDS.turnoverWarning ? "Warning" : ratio >= THRESHOLDS.turnoverCaution ? "Caution" : "OK";
+  return { key: "flow", name, level: l, reason: `${ratio.toFixed(1)}× turnover vs liquidity` };
+}
+
+export function attentionCount(items: CheckItem[]): number {
+  return items.filter((c) => c.level !== "OK").length;
+}
+
+export type LadderRow = { usd: number; label: string; costBps: number | null };
+
+/** Size ladder の行。向きにかかわらず「不利な差」で判定する: Sell は受取が参照より低い、Buy は支払が参照より高い */
+export const adverseBps = (side: "sell" | "buy", costBps: number): number => (side === "sell" ? -costBps : costBps);
+
+/** 4 つの額のうち、不利な差が 0.30% 以内の最大の額。見積もりが取れない額（costBps が null）は数えない。無ければ null */
+export function largestWithin(rows: LadderRow[], side: "sell" | "buy", limitPct = THRESHOLDS.ladderPct): number | null {
+  let best: number | null = null;
+  for (const r of rows) {
+    if (r.costBps === null) continue;
+    if (adverseBps(side, r.costBps) <= limitPct * 100 && (best === null || r.usd > best)) best = r.usd;
+  }
+  return best;
+}
+
+/** 入力額を含む 4 つの額（重複は 1 つにまとめ、昇順） */
+export function ladderSizes(amountUsd: number): { usd: number; label: string }[] {
+  const base = [1_000, 10_000, 100_000];
+  const set = new Map<number, string>(base.map((x) => [x, ""]));
+  set.set(amountUsd, "Your size");
+  return [...set.entries()].sort((a, b) => a[0] - b[0]).map(([usd, label]) => ({ usd, label }));
+}

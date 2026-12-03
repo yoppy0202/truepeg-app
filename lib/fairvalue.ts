@@ -73,6 +73,33 @@ export function marketState(nowMs: number): MarketState {
   return "closed";
 }
 
+export type MarketInfo = {
+  state: MarketState;
+  /** 画面の表記: Market open / Pre-market / After hours / Market closed */
+  label: "Market open" | "Pre-market" | "After hours" | "Market closed";
+  /** 次に取引時間（regular）が始まるまでの分。取引時間中は null */
+  opensInMin: number | null;
+};
+
+/** 米国市場の表示用の状態と、次の開始までの時間。5 分刻みで先を探す（最大 10 日） */
+export function marketInfo(nowMs: number): MarketInfo {
+  const state = marketState(nowMs);
+  if (state === "regular") return { state, label: "Market open", opensInMin: null };
+  if (state === "extended") {
+    // 取引時間の前（〜9:30 ET）か後かを、ET の時刻で決める
+    const hm = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(nowMs));
+    const [h, m] = hm.split(":").map(Number);
+    const pre = h * 60 + m < 570;
+    return { state, label: pre ? "Pre-market" : "After hours", opensInMin: null };
+  }
+  const STEP = 5 * 60_000;
+  let t = Math.ceil(nowMs / STEP) * STEP;
+  for (let i = 0; i < 12 * 24 * 10; i++, t += STEP) {
+    if (marketState(t) === "regular") return { state, label: "Market closed", opensInMin: Math.round((t - nowMs) / 60_000) };
+  }
+  return { state, label: "Market closed", opensInMin: null };
+}
+
 export const THIN_RESERVE_USD = 50_000;
 
 /** 価格の信頼度の印。印の付いた銘柄は乖離を強調しない */

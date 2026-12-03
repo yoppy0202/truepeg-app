@@ -6,7 +6,8 @@ export function Nav() {
       <Link href="/"><strong>TruePeg</strong></Link>
       <Link href="/">Board</Link>
       <Link href="/flow">Flow</Link>
-      <Link href="/holdings">My holdings</Link>
+      <Link href="/check">Check a trade</Link>
+      <Link href="/glossary">Glossary</Link>
     </nav>
   );
 }

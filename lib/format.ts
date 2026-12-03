@@ -1,8 +1,21 @@
 export const usd = (x: number | null | undefined, d = 2) =>
   x == null ? "—" : x.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: d, maximumFractionDigits: d });
 
-export const bps = (x: number | null | undefined) =>
-  x == null ? "—" : `${x >= 0 ? "+" : ""}${Math.round(x).toLocaleString("en-US")} bps`;
+/** 符号つきの % 表示（小数 2 桁、マイナスは U+2212）。入力は内部の単位（1/100 %）。丸めて 0 になるときは符号を付けない */
+export const pct = (internal: number | null | undefined) => {
+  if (internal == null || !Number.isFinite(internal)) return "—";
+  const abs = Math.abs(internal / 100);
+  const s = abs.toFixed(2);
+  if (Number(s) === 0) return "0.00%";
+  return `${internal > 0 ? "+" : "−"}${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+};
+
+/** 符号なしの % 表示（0.13%） */
+export const pctAbs = (internal: number | null | undefined) =>
+  internal == null || !Number.isFinite(internal) ? "—" : `${Math.abs(internal / 100).toFixed(2)}%`;
+
+/** 誤差幅の表示（± 0.13%） */
+export const pctRange = (internal: number | null | undefined) => (internal == null || !Number.isFinite(internal) ? "± ?" : `± ${pctAbs(internal)}`);
 
 export const hhmm = (sec: number) => new Date(sec * 1000).toISOString().slice(11, 16);
 
@@ -13,3 +26,11 @@ export const ageLabel = (sec: number | null | undefined) =>
 const BUCKET = { "5m": "within 5 min", "15m": "within 15 min", "30m": "within 30 min", "1h": "within 1 hour", over1h: "over 1 hour ago" } as const;
 /** プールの最後の約定の区間 → 表示 */
 export const lastTradeLabel = (b: keyof typeof BUCKET | null | undefined) => (b ? BUCKET[b] : "unknown");
+
+/** 残り分 → "7h 43m" / "2d 3h" / "12m" */
+export const durationLabel = (min: number) => {
+  const m = Math.max(0, Math.round(min));
+  if (m >= 1440) return `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+  if (m >= 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
+  return `${m}m`;
+};
