@@ -114,8 +114,8 @@ describe("Checks の 5 項目のしきい値（境界値）", () => {
   });
 });
 
-describe("Size ladder の「Largest size within 0.30%」", () => {
-  const rows = (c: (number | null)[]) => ladderSizes(5_000).map((r, i) => ({ ...r, costBps: c[i] }));
+describe("Size ladder の「Largest size with price impact under 0.30%」（Price impact で判定）", () => {
+  const rows = (c: (number | null)[]) => ladderSizes(5_000).map((r, i) => ({ ...r, impactBps: c[i] }));
 
   it("入力額を含む昇順の 4 つ。入力額が $1k・$10k・$100k と同じなら 3 つ", () => {
     expect(ladderSizes(5_000).map((r) => r.usd)).toEqual([1_000, 5_000, 10_000, 100_000]);

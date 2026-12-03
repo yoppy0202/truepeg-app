@@ -139,7 +139,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
           <h2>Sell quote (via Jupiter)</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Size</th><th>You receive</th><th>Shares</th><th><Term t="Price per share" /></th><th><Term t="Cost vs reference price" /></th></tr></thead>
+              <thead><tr><th>Size</th><th>You receive</th><th>Shares</th><th><Term t="Price per share" /></th><th><Term t="vs reference price" /></th></tr></thead>
               <tbody>
                 <Quote label="$1,000" q={d.quotes.sell1k} note={d.quotes.notes.sell1k} ref0={ref?.price ?? null} />
                 <Quote label="$10,000" q={d.quotes.sell10k} note={d.quotes.notes.sell10k} ref0={ref?.price ?? null} />

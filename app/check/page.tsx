@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { LevelChip, VerdictChip } from "@/app/chip";
 import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
-import { pct, usd } from "@/lib/format";
+import { pct, pctRange, usd } from "@/lib/format";
 import { SAMPLE_ADDRESS } from "@/lib/sample";
 import type { CheckBase } from "@/lib/check";
 import type { SizeQuote } from "@/lib/jupiter";
@@ -15,7 +17,6 @@ type Side = "sell" | "buy";
 type Row = { usd: number; label: string; state: "loading" | "ok" | "none" | "error"; quote?: SizeQuote };
 
 const usdSigned = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${usd(Math.abs(x))}`);
-const levelClass = { OK: "ok", Caution: "caution", Warning: "warning" } as const;
 
 export default function CheckPage() {
   const [tickers, setTickers] = useState<string[]>([]);
@@ -110,7 +111,7 @@ export default function CheckPage() {
   const amountUsd = Number(amount);
   const valid = Number.isFinite(amountUsd) && amountUsd >= 1 && amountUsd <= 10_000_000;
   const mine = rows.find((r) => ran.current && r.usd === ran.current.usd);
-  const ladder: LadderRow[] = rows.map((r) => ({ usd: r.usd, label: r.label, costBps: r.quote?.costBps ?? null }));
+  const ladder: LadderRow[] = rows.map((r) => ({ usd: r.usd, label: r.label, impactBps: r.quote?.impactBps ?? null }));
   const best = largestWithin(ladder, ran.current?.side ?? side);
 
   return (
@@ -207,19 +208,13 @@ export default function CheckPage() {
           <ul className="checks">
             {base.checks.map((c) => (
               <li key={c.key}>
-                <span className={`lvl ${levelClass[c.level]}`}>{c.level}</span>
+                <LevelChip level={c.level} />
                 <span className="name">{c.name}</span>
                 <span className="dim">{c.reason}</span>
               </li>
             ))}
           </ul>
-          <p className="notes">
-            Thresholds. Market hours: open = OK, pre-market / after hours = Caution, closed = Warning.
-            Liquidity of the main pool: ${THRESHOLDS.liquidityOk.toLocaleString("en-US")} or more = OK, ${THRESHOLDS.liquidityCaution.toLocaleString("en-US")} or more = Caution, under that = Warning.
-            Price freshness: last trade within 5 minutes = OK, within 1 hour = Caution, over 1 hour = Warning.
-            Next multiplier: none = OK, activates within 24 hours = Caution, within 15 minutes before or after its activation time = Warning (xStocks&apos; documentation advises pausing around an activation but does not give a length; 15 minutes is TruePeg&apos;s choice).
-            Flow through this token (turnover vs liquidity): under 1× = OK, 1× or more = Caution, 10× or more = Warning; no flow data counts as OK.
-          </p>
+          <p className="more">Thresholds for each check: <Link href="/method">How it works</Link>.</p>
 
           <h2>Cost at this size</h2>
           {mine?.state === "ok" && mine.quote ? (
@@ -232,7 +227,8 @@ export default function CheckPage() {
                     {mine.quote.side === "buy" && <th>You receive</th>}
                     <th>Price per share</th>
                     <th>Reference price</th>
-                    <th><Term t="Cost vs reference price" /></th>
+                    <th><Term t="Price impact" /></th>
+                    <th><Term t="vs reference price" /></th>
                     <th><Term t="Premium / Discount" /></th>
                   </tr>
                 </thead>
@@ -243,8 +239,14 @@ export default function CheckPage() {
                     {mine.quote.side === "buy" && <td>{mine.quote.shares.toFixed(4)} sh</td>}
                     <td>{usd(mine.quote.pricePerShare)}</td>
                     <td>{usd(base.referencePrice)}</td>
+                    <td>{pct(mine.quote.impactBps)}</td>
                     <td>{pct(mine.quote.costBps)} ({usdSigned(mine.quote.costUsd)})</td>
-                    <td><Term t={base.verdict === "In line" ? "In line" : "Premium / Discount"}>{base.verdict}</Term></td>
+                    <td>
+                      <span className="verdict">
+                        <VerdictChip label={base.verdict} />
+                        {base.verdict !== "Not comparable" && <span>{pct(base.deviationBps)} ({pctRange(base.bandBps)})</span>}
+                      </span>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -259,7 +261,7 @@ export default function CheckPage() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Size</th><th>{ran.current?.side === "buy" ? "You pay" : "You receive"}</th><th>Price per share</th><th><Term t="Cost vs reference price" /></th></tr>
+                <tr><th>Size</th><th>{ran.current?.side === "buy" ? "You pay" : "You receive"}</th><th>Price per share</th><th><Term t="Price impact" /></th><th><Term t="vs reference price" /></th></tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
@@ -269,10 +271,11 @@ export default function CheckPage() {
                       <>
                         <td>{usd(r.quote.usdc)}</td>
                         <td>{usd(r.quote.pricePerShare)}</td>
+                        <td>{pct(r.quote.impactBps)}</td>
                         <td>{pct(r.quote.costBps)} ({usdSigned(r.quote.costUsd)})</td>
                       </>
                     ) : (
-                      <td colSpan={3} className="dim">{r.state === "loading" ? "Getting a quote…" : r.state === "none" ? "No route at this size" : "Quote unavailable"}</td>
+                      <td colSpan={4} className="dim">{r.state === "loading" ? "Getting a quote…" : r.state === "none" ? "No route at this size" : "Quote unavailable"}</td>
                     )}
                   </tr>
                 ))}
@@ -281,12 +284,11 @@ export default function CheckPage() {
           </div>
           {done && (
             <p>
-              Largest size within {THRESHOLDS.ladderPct.toFixed(2)}%: <strong>{best === null ? "none of the sizes checked" : usd(best, 0)}</strong>
+              Largest size with price impact under {THRESHOLDS.ladderPct.toFixed(2)}%: <strong>{best === null ? "none of the sizes checked" : usd(best, 0)}</strong>
             </p>
           )}
           <p className="notes">
-            &quot;Within {THRESHOLDS.ladderPct.toFixed(2)}%&quot; means the quote is no more than {THRESHOLDS.ladderPct.toFixed(2)}% worse than the reference price (below it when selling, above it when buying).
-            Quotes are one at a time from Jupiter and can take several seconds.
+            Price impact is the quote&apos;s price per share against the main pool&apos;s current price per share, so this line shows only the effect of size. Quotes are one at a time from Jupiter and can take several seconds.
           </p>
           <p className="notes">
             Quotes are reference values and do not guarantee a fill. This is not financial advice. Futures are not the spot fair price of a stock; they are a 24/7 reference.

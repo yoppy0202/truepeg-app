@@ -106,21 +106,26 @@ export type SizeQuote = {
   costBps: number | null;
   /** 同じ差を USD で（受取・支払 − 株数 × 参照価格）。参照が無ければ null */
   costUsd: number | null;
+  /** 見積もりの 1 株あたりを、採用プールの現在の 1 株あたりと比べた差（内部単位 1/100 %）。Sell は負、Buy は正の方向に動く。プール価格が無ければ null */
+  impactBps: number | null;
 };
 
+const impactOf = (pricePerShare: number, poolPerShare: number | null): number | null =>
+  poolPerShare !== null && poolPerShare > 0 ? (pricePerShare / poolPerShare - 1) * 1e4 : null;
+
 /** Sell: トークン → USDC の見積もり。tokensRaw は売った最小単位の数量 */
-export function summarizeSell(usd: number, tokensRaw: number, outUsdcRaw: number, decimals: number, m: Multiplier, refPrice: number | null): SizeQuote {
+export function summarizeSell(usd: number, tokensRaw: number, outUsdcRaw: number, decimals: number, m: Multiplier, refPrice: number | null, poolPerShare: number | null = null): SizeQuote {
   const shares = (tokensRaw / 10 ** decimals) * m.effective;
   const usdc = outUsdcRaw / 10 ** USDC_DECIMALS;
   const pricePerShare = usdc / shares;
   const ok = !!refPrice && refPrice > 0;
-  return { usd, side: "sell", usdc, shares, pricePerShare, costBps: ok ? (pricePerShare / (refPrice as number) - 1) * 1e4 : null, costUsd: ok ? usdc - shares * (refPrice as number) : null };
+  return { usd, side: "sell", usdc, shares, pricePerShare, costBps: ok ? (pricePerShare / (refPrice as number) - 1) * 1e4 : null, costUsd: ok ? usdc - shares * (refPrice as number) : null, impactBps: impactOf(pricePerShare, poolPerShare) };
 }
 
 /** Buy: USDC → トークンの見積もり。outTokensRaw は受け取るトークンの最小単位 */
-export function summarizeBuy(usd: number, outTokensRaw: number, decimals: number, m: Multiplier, refPrice: number | null): SizeQuote {
+export function summarizeBuy(usd: number, outTokensRaw: number, decimals: number, m: Multiplier, refPrice: number | null, poolPerShare: number | null = null): SizeQuote {
   const shares = (outTokensRaw / 10 ** decimals) * m.effective;
   const pricePerShare = usd / shares;
   const ok = !!refPrice && refPrice > 0;
-  return { usd, side: "buy", usdc: usd, shares, pricePerShare, costBps: ok ? (pricePerShare / (refPrice as number) - 1) * 1e4 : null, costUsd: ok ? usd - shares * (refPrice as number) : null };
+  return { usd, side: "buy", usdc: usd, shares, pricePerShare, costBps: ok ? (pricePerShare / (refPrice as number) - 1) * 1e4 : null, costUsd: ok ? usd - shares * (refPrice as number) : null, impactBps: impactOf(pricePerShare, poolPerShare) };
 }

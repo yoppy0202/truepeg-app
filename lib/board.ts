@@ -1,7 +1,7 @@
 // 一覧（Board）の組み立て。
 // キャッシュ: 銘柄の発見 6h、倍率（mint の読み取り）5 分、プール価格＋先物の「同時刻の組」120 秒。
 import { callsToday, dailyLimit } from "./coingecko";
-import { judge } from "./band";
+import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
@@ -86,6 +86,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
       timeBps: j.timeBps,
       refAgeSec: ref ? ref.ageSec : null,
       poolLastTrade: p?.lastTrade ?? null,
+      unreliable: isUnreliable(ps, ref ? ref.price : null),
       secondsToChange: m?.pending ? m.effectiveAt - nowSec : null,
       thinPool: unused,
       thin: flags.thin,
