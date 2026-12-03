@@ -1,7 +1,8 @@
 // 一覧（Board）の組み立て。
 // キャッシュ: 銘柄の発見 6h、倍率（mint の読み取り）5 分、プール価格＋先物の「同時刻の組」120 秒。
 import { callsToday, dailyLimit } from "./coingecko";
-import { deviationBps, marketState, perShare, qualityFlags, withinBand } from "./fairvalue";
+import { judge } from "./band";
+import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
@@ -44,7 +45,6 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
   const nowSec = Math.floor(now / 1000);
   const uni = await loadUniverse();
   g.__entries = uni.entries;
-  for (const s of uni.skipped) warnings.push(`${s.ticker}: ${s.reason}`);
 
   const { snap, fresh, reason } = await snapshotStore().get(now);
   if (!fresh) warnings.push(`${reason}; showing the last snapshot ${asOfLabel(snap.asOf)}`);
@@ -66,6 +66,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     const ps = perShare(poolPrice, m);
     const dev = deviationBps(ps, ref);
     const flags = qualityFlags(reserve, p?.tradesH1 ?? null);
+    const j = judge({ deviationBps: dev, reference: ref, changes: p?.changes ?? null, lastTrade: p?.lastTrade ?? null, thin: flags.thin, old: flags.old });
     return {
       ticker: e.ticker,
       mint: e.mint,
@@ -78,7 +79,13 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
       reference: ref,
       deviationBps: dev,
       rawDeviationBps: deviationBps(poolPrice, ref),
-      withinBand: withinBand(dev, ref),
+      verdict: j.verdict,
+      why: j.why,
+      bandBps: j.bandBps,
+      exchangeBps: j.exchangeBps,
+      timeBps: j.timeBps,
+      refAgeSec: ref ? ref.ageSec : null,
+      poolLastTrade: p?.lastTrade ?? null,
       secondsToChange: m?.pending ? m.effectiveAt - nowSec : null,
       thinPool: unused,
       thin: flags.thin,
@@ -91,6 +98,8 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     asOf: snap.asOf,
     marketState: marketState(now),
     rows,
+    notListed: uni.skipped,
+    ledgerCount: uni.ledger.length,
     stale: !fresh,
     warnings,
     cgCalls: { today: callsToday(), limit: dailyLimit() },

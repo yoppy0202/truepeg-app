@@ -1,4 +1,4 @@
-// 1 株あたりの価格・乖離・誤差の内側かどうか。
+// 1 株あたりの価格・乖離・米国市場の状態。誤差幅と判定は band.ts。
 import type { MarketState, Multiplier, Reference } from "./types";
 
 /** 1 株あたり = プール価格 ÷ 有効な倍率 */
@@ -11,12 +11,6 @@ export function perShare(poolPrice: number | null, m: Multiplier | null): number
 export function deviationBps(price: number | null, ref: Reference | null): number | null {
   if (price === null || !ref || !(ref.price > 0)) return null;
   return (price / ref.price - 1) * 1e4;
-}
-
-/** |乖離| が誤差幅の内側なら true（判定不能）。参照が無ければ null */
-export function withinBand(dev: number | null, ref: Reference | null): boolean | null {
-  if (dev === null || !ref) return null;
-  return Math.abs(dev) <= ref.bandBps;
 }
 
 /**

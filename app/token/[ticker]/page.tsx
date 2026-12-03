@@ -2,7 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import { Footer, Nav } from "@/app/nav";
-import { bps, hhmm, usd } from "@/lib/format";
+import { ageLabel, bps, hhmm, lastTradeLabel, usd } from "@/lib/format";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
 
@@ -67,6 +67,23 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             {m && !m.pending && <span className="dim"> · no change scheduled</span>}
           </p>
 
+          <h2>Verdict</h2>
+          {d.judgement ? (
+            <p>
+              <strong>{d.judgement.verdict}</strong>
+              {d.deviationBps !== null && <> · deviation {bps(d.deviationBps)}</>}
+              {d.judgement.why && <span className="dim"> · {d.judgement.why}</span>}
+              <br />
+              <span className="dim">
+                Error band {d.judgement.bandBps === null ? "—" : `±${Math.round(d.judgement.bandBps)} bps`} = max(10, spread across exchanges){" "}
+                {d.judgement.exchangeBps === null ? "—" : Math.round(d.judgement.exchangeBps)} + time gap {d.judgement.timeBps === null ? "unknown" : Math.round(d.judgement.timeBps)} bps.
+                Reference age {ageLabel(ref?.ageSec)} · last trade in the main pool: {lastTradeLabel(d.mainLastTrade as never)}.
+              </span>
+            </p>
+          ) : (
+            <p className="dim">not comparable</p>
+          )}
+
           <h2>Pools</h2>
           <div className="table-wrap">
             <table>
@@ -90,9 +107,9 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
           </div>
           <p className="notes">
             {d.poolSpread
-              ? `Spread between pools (${d.poolSpread.n} pools with $10k+ reserves, per share): max − min = ${usd(d.poolSpread.usd)} (${bps(d.poolSpread.bps)})`
-              : "Spread between pools: not shown (fewer than 2 pools with $10k+ reserves)"}
-            . Greyed rows have under $10k of reserves and are excluded. Up to 20 pools, largest reserves first.
+              ? `Spread between pools (${d.poolSpread.n} pools with $10k+ reserves and a trade in the last hour, per share): max − min = ${usd(d.poolSpread.usd)} (${bps(d.poolSpread.bps)})`
+              : "Spread between pools: no comparable pools (needs 2 or more pools with $10k+ reserves and a trade in the last hour)"}
+            . Greyed rows are excluded: under $10k of reserves, or no trade in the last hour (idle). Up to 20 pools, largest reserves first.
           </p>
 
           <h2>Futures used as the reference</h2>
@@ -109,8 +126,9 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
                 </table>
               </div>
               <p className="notes">
-                Median {usd(ref.price)} · min {usd(ref.min)} · max {usd(ref.max)} · error band ±{Math.round(ref.bandBps)} bps
-                (top 5 by volume of {ref.nFresh} perpetual markets that traded in the last 15 minutes)
+                Median {usd(ref.price)} · min {usd(ref.min)} · max {usd(ref.max)} · spread across exchanges ±{Math.round(ref.bandBps)} bps ·{" "}
+                <strong>reference age {ageLabel(ref.ageSec)}</strong> (median of the five). CoinGecko republishes each futures row about every 10 minutes, so the reference lags the live pool price.
+                Top 5 by volume of {ref.nFresh} perpetual markets that traded in the last 15 minutes.
               </p>
             </>
           ) : (

@@ -28,7 +28,7 @@ export const MIN_BAND_BPS = 10;
 const FRESH_SEC = 15 * 60;
 const TOP_N = 5;
 const PER_PAGE = 250;
-const MAX_PAGES = 8;
+const MAX_PAGES = 14;
 
 /** 取れる市場が無ければ null（推定値で埋めない） */
 export function computeReference(rows: DerivativeRow[], nowSec: number): Reference | null {
@@ -52,6 +52,7 @@ export function computeReference(rows: DerivativeRow[], nowSec: number): Referen
     bandBps: Math.max(MIN_BAND_BPS, spread),
     markets: top.map((r) => r.market),
     components: top.map((r) => ({ market: r.market, price: r.price, volume24h: r.vol, ageSec: Math.max(0, nowSec - r.at) })),
+    ageSec: median(top.map((r) => Math.max(0, nowSec - r.at))),
     nFresh: fresh.length,
   };
 }

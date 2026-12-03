@@ -5,7 +5,7 @@ import { SnapshotStore, asOfLabel, parsePool, type Snapshot } from "@/lib/snapsh
 
 const snap = (asOf: number, price = 100): Snapshot => ({
   asOf,
-  pools: { P: { price, reserve: 200_000, tradesH1: 10, vol24: 1 } },
+  pools: { P: { price, reserve: 200_000, tradesH1: 10, vol24: 1, changes: { m5: 0, m15: 0, m30: 0, h1: 0 }, lastTrade: "5m" } },
   refs: { nvidia: null },
 });
 

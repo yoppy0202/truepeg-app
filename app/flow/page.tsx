@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Footer, Nav } from "@/app/nav";
 import { usd } from "@/lib/format";
-import type { Flow } from "@/lib/flow";
+import type { Flow, FlowStock } from "@/lib/flow";
 import example from "@/data/brkb_36h.json";
 
 type Hour = { t: number; token: number; futures: number; diffBps: number; volumeUsd: number };
@@ -67,8 +67,32 @@ const ago = (sec: number | null, now: number) => {
   return m >= 120 ? `${Math.floor(m / 60)}h ago` : `${m}m ago`;
 };
 
+type SortKey = "symbol" | "pools" | "reserve" | "vol24" | "ownReserve" | "ratio";
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: "symbol", label: "Quote token" },
+  { key: "pools", label: "Pools quoted in it" },
+  { key: "reserve", label: "Total reserves" },
+  { key: "vol24", label: "Total 24h volume" },
+  { key: "ownReserve", label: "Own USD pool reserves" },
+  { key: "ratio", label: "Volume ÷ own reserves" },
+];
+
 export default function FlowPage() {
   const [f, setF] = useState<Flow | null>(null);
+  // default: Volume ÷ own reserves, largest first (rows without a ratio go last)
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "ratio", dir: -1 });
+  const stocks = useMemo(() => {
+    if (!f) return [] as FlowStock[];
+    const v = (s: FlowStock) => (sort.key === "symbol" ? s.symbol.toLowerCase() : s[sort.key]);
+    return [...f.stocks].sort((a, b) => {
+      const x = v(a), y = v(b);
+      if (x === null && y === null) return b.vol24 - a.vol24;
+      if (x === null) return 1; // missing values always last
+      if (y === null) return -1;
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || b.vol24 - a.vol24;
+    });
+  }, [f, sort]);
+  const click = (key: SortKey) => setSort((p) => (p.key === key ? { key, dir: (p.dir * -1) as 1 | -1 } : { key, dir: key === "symbol" ? 1 : -1 }));
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -100,12 +124,18 @@ export default function FlowPage() {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Quote token</th><th>Pools quoted in it</th><th>Total reserves</th><th>Total 24h volume</th><th>Own USD pool reserves</th><th>Volume ÷ own reserves</th></tr>
+                <tr>
+                  {COLUMNS.map((c) => (
+                    <th key={c.key} className="sortable" aria-sort={sort.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+                      <button type="button" onClick={() => click(c.key)}>{c.label}{sort.key === c.key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}</button>
+                    </th>
+                  ))}
+                </tr>
               </thead>
               <tbody>
-                {f.stocks.map((s) => (
+                {stocks.map((s) => (
                   <tr key={s.mint ?? s.symbol}>
-                    <td>{s.tracked ? <a href={`/token/${encodeURIComponent(s.symbol)}`}><strong>{s.symbol}</strong></a> : <span className="dim">{s.symbol} (not tracked)</span>}</td>
+                    <td>{s.tracked ? <a href={`/token/${encodeURIComponent(s.symbol)}`}><strong>{s.symbol}</strong></a> : <span className="dim">{s.symbol} (not a ledger xStock)</span>}</td>
                     <td>{s.pools}</td>
                     <td>{usd(s.reserve, 0)}</td>
                     <td>{usd(s.vol24, 0)}</td>
@@ -117,7 +147,7 @@ export default function FlowPage() {
             </table>
           </div>
           <p className="notes">
-            Top {f.pages} pages by reserves (up to 500 pools). &quot;Not tracked&quot; = a stock token we cannot confirm as a genuine xStock (mint starts with Xs and is in CoinGecko&apos;s RWA ledger), so no ratio is shown.{f.stale && " Some pages are from an older cache."}
+            Top {f.pages} pages by reserves (up to 500 pools). Sorted by volume ÷ own reserves by default; click a column header to sort. Quote tokens are matched to the CoinGecko RWA ledger (issuer xStocks, mint starts with Xs). &quot;Not a ledger xStock&quot; = a stock token we cannot confirm as genuine, so no ratio is shown; a ledger xStock without a USD pool of $10k+ reserves also shows no ratio.{f.stale && " Some pages are from an older cache."}
           </p>
 
           <h2>Stock-quoted pools created in the last 24 hours ({f.recent.length})</h2>
