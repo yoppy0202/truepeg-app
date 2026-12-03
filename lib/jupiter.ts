@@ -50,8 +50,8 @@ export function summarizeQuote(
   };
 }
 
-/** 見積もりの結果。out が null のときは reason に理由（流動性不足 = Jupiter が経路を返さない、取得失敗 = 通信・形式の異常） */
-export type QuoteResult = { out: number | null; reason: "流動性不足" | "取得失敗" | null };
+/** 見積もりの結果。out が null のときは reason に理由（insufficient liquidity = Jupiter returns no route, unavailable = network or format error） */
+export type QuoteResult = { out: number | null; reason: "insufficient liquidity" | "unavailable" | null };
 
 const g = globalThis as unknown as { __jup?: { chain: Promise<unknown>; cache: Map<string, { at: number; r: QuoteResult }> } };
 const st = (g.__jup ??= { chain: Promise.resolve(), cache: new Map() });
@@ -62,7 +62,7 @@ export function quoteSellRaw(mint: string, amountRaw: number): Promise<QuoteResu
   const hit = st.cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.r);
   const run = async (): Promise<QuoteResult> => {
-    let r: QuoteResult = { out: null, reason: "取得失敗" };
+    let r: QuoteResult = { out: null, reason: "unavailable" };
     try {
       const res = await fetch(`${BASE}?inputMint=${mint}&outputMint=${USDC_MINT}&amount=${amountRaw}`, {
         headers: { accept: "application/json" },
@@ -72,9 +72,9 @@ export function quoteSellRaw(mint: string, amountRaw: number): Promise<QuoteResu
       const j = (await res.json()) as { outAmount?: string; error?: string };
       const n = Number(j.outAmount);
       if (res.ok && Number.isFinite(n) && n > 0) r = { out: n, reason: null };
-      else if (/insufficient liquidity/i.test(j.error ?? "")) r = { out: null, reason: "流動性不足" };
+      else if (/insufficient liquidity/i.test(j.error ?? "")) r = { out: null, reason: "insufficient liquidity" };
     } catch {
-      // 通信エラー・タイムアウトは「取得失敗」のまま
+      // 通信エラー・タイムアウトは unavailable のまま
     }
     st.cache.set(key, { at: Date.now(), r });
     await new Promise((done) => setTimeout(done, MIN_GAP_MS));

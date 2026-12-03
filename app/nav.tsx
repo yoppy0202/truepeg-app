@@ -4,9 +4,9 @@ export function Nav() {
   return (
     <nav className="nav">
       <Link href="/"><strong>TruePeg</strong></Link>
-      <Link href="/">一覧</Link>
-      <Link href="/flow">資金の流れ</Link>
-      <Link href="/holdings">保有の確認</Link>
+      <Link href="/">Board</Link>
+      <Link href="/flow">Flow</Link>
+      <Link href="/holdings">My holdings</Link>
     </nav>
   );
 }

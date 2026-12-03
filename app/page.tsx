@@ -1,27 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Nav } from "@/app/nav";
+import { Footer, Nav } from "@/app/nav";
+import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
+import { bps, hhmm, usd } from "@/lib/format";
+import { introExample } from "@/lib/intro";
 import type { Board, BoardRow } from "@/lib/types";
 
-const STATE_LABEL = { regular: "取引時間", extended: "時間外", closed: "休場" } as const;
-
-const usd = (x: number | null, d = 2) =>
-  x === null ? "—" : x.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: d, maximumFractionDigits: d });
-const bps = (x: number | null) => (x === null ? "—" : `${x >= 0 ? "+" : ""}${Math.round(x).toLocaleString("en-US")} bps`);
+const STATE_LABEL = { regular: "Regular hours", extended: "Extended hours", closed: "Closed" } as const;
 
 function remaining(sec: number): string {
-  if (sec <= 0) return "まもなく";
+  if (sec <= 0) return "any moment";
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  return h >= 24 ? `${Math.floor(h / 24)}日${h % 24}時間` : h > 0 ? `${h}時間${m}分` : `${m}分`;
+  return h >= 24 ? `in ${Math.floor(h / 24)}d ${h % 24}h` : h > 0 ? `in ${h}h ${m}m` : `in ${m}m`;
 }
 
 function Deviation({ r }: { r: BoardRow }) {
-  if (!r.reference) return <span className="dim">参照なし</span>;
+  if (!r.reference) return <span className="dim">no reference</span>;
   if (r.deviationBps === null) return <span className="dim">—</span>;
-  if (r.thin || r.old) return <span className="dim" title="印の付いた銘柄は強調しない">{bps(r.deviationBps)}</span>;
-  if (r.withinBand) return <span className="dim" title={`誤差幅 ±${Math.round(r.reference.bandBps)} bps の内側`}>判定不能（誤差の範囲） {bps(r.deviationBps)}</span>;
+  if (r.thin || r.old) return <span className="dim" title="Flagged rows are not highlighted">{bps(r.deviationBps)}</span>;
+  if (r.withinBand)
+    return (
+      <span className="dim" title={`Inside the ±${Math.round(r.reference.bandBps)} bps error band`}>
+        Undetermined (within error) {bps(r.deviationBps)}
+      </span>
+    );
   return <span className={r.deviationBps > 0 ? "warn" : "bad"}>{bps(r.deviationBps)}</span>;
 }
 
@@ -31,31 +35,47 @@ function Row({ r }: { r: BoardRow }) {
     <tr>
       <td title={r.mint}>
         <a href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></a>
-        {r.thin && <span className="badge" title="採用プールの残高が $50k 未満（最後の約定の値）"> 薄い</span>}
-        {r.old && <span className="badge" title="直近 1 時間の約定が 0 件（古い値）"> 古い</span>}
+        {r.thin && <span className="badge" title="Reserves of the pool used are under $50k (last-trade price)"> thin</span>}
+        {r.old && <span className="badge" title="No trades in the last hour (stale price)"> stale</span>}
       </td>
-      <td>{r.thinPool ? <span className="dim">残高不足</span> : usd(r.perShare)}</td>
+      <td>{r.thinPool ? <span className="dim">reserves too low</span> : usd(r.perShare)}</td>
       <td>
         {r.reference ? (
           <>
             {usd(r.reference.price)} <span className="dim">± {Math.round(r.reference.bandBps)} bps</span>
           </>
         ) : (
-          <span className="dim">参照なし</span>
+          <span className="dim">no reference</span>
         )}
       </td>
       <td><Deviation r={r} /></td>
-      <td className="dim" title="倍率を掛けていない生のプール価格との乖離">{r.reference ? bps(r.rawDeviationBps) : "—"}</td>
+      <td className="dim" title="Deviation of the raw pool price (multiplier not applied)">{r.reference ? bps(r.rawDeviationBps) : "—"}</td>
       <td>{m ? m.effective.toFixed(5) : <span className="dim">—</span>}</td>
       <td>
         {m?.pending && m.next ? (
-          <span className="warn">{m.next.toFixed(5)}（{remaining(r.secondsToChange ?? 0)}後）</span>
+          <span className="warn">{m.next.toFixed(5)} ({remaining(r.secondsToChange ?? 0)})</span>
         ) : (
-          <span className="dim">なし</span>
+          <span className="dim">none</span>
         )}
       </td>
       <td>{r.reserveUsd === null ? "—" : usd(r.reserveUsd, 0)}</td>
     </tr>
+  );
+}
+
+function Intro({ board }: { board: Board | null }) {
+  const example = board ? introExample(board.rows) : null;
+  return (
+    <div className="intro">
+      <p>
+        The same tokenized stock can show different prices on different sites because (1) its token amount is scaled by an on-chain multiplier (dividends, splits),
+        (2) US markets are closed for most of the week, so &quot;reference&quot; prices are often stale closes, and (3) look-alike tokens share the same name.
+      </p>
+      <p>
+        TruePeg divides each pool price by the effective on-chain multiplier, compares it with 24/7 perpetual futures, and shows an error band; only genuine xStocks mints are used.
+      </p>
+      <p>{example ?? "Loading a live example…"}</p>
+    </div>
   );
 }
 
@@ -90,45 +110,46 @@ export default function Page() {
   return (
     <main>
       <Nav />
-      <h1>一覧</h1>
-      <p className="sub">Solana のトークン化株を、チェーン上の倍率で 1 株あたりに直し、24 時間動く先物と誤差幅つきで比べる。</p>
-      {err && <p className="bad">取得に失敗: {err}</p>}
-      {!board && !err && <p className="dim">読み込み中（初回は銘柄の発見に数十秒かかる）…</p>}
+      <h1>Board</h1>
+      <Intro board={board} />
+      {err && <p className="bad">Failed to load: {err}</p>}
+      {!board && !err && <p className="dim">Loading… (the first load discovers tickers and can take a few seconds)</p>}
       {board && (
         <>
           <div className="meta">
-            <span>米国市場: <span className="badge">{STATE_LABEL[board.marketState]}</span></span>
-            <span>価格と先物の取得時刻: {new Date(board.asOf * 1000).toISOString().slice(11, 16)} UTC（同時刻の組）</span>
-            {board.stale && <span className="warn">更新に失敗したため、{new Date(board.asOf * 1000).toISOString().slice(11, 16)} UTC 時点の組を表示中</span>}
+            <span>US market: <span className="badge">{STATE_LABEL[board.marketState]}</span></span>
+            <span>Prices and futures as of {hhmm(board.asOf)} UTC (one snapshot)</span>
+            {board.stale && <span className="warn">Refresh failed; showing the {hhmm(board.asOf)} UTC snapshot</span>}
           </div>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>銘柄</th>
-                  <th>1 株あたり（補正後）</th>
-                  <th>参照（先物の中央値）± 誤差幅</th>
-                  <th>乖離</th>
-                  <th>補正前の乖離</th>
-                  <th>倍率</th>
-                  <th>予定されている倍率の変更</th>
-                  <th>最大プールの残高</th>
+                  <th>Ticker</th>
+                  <th>Per share (corrected)</th>
+                  <th>Reference (futures median) ± band</th>
+                  <th>Deviation</th>
+                  <th>Before correction</th>
+                  <th>Multiplier</th>
+                  <th>Scheduled change</th>
+                  <th>Largest pool reserves</th>
                 </tr>
               </thead>
               <tbody>{board.rows.map((r) => <Row key={r.mint} r={r} />)}</tbody>
             </table>
           </div>
-          {board.warnings.length > 0 && (
-            <p className="notes">注記: {board.warnings.join(" / ")}</p>
-          )}
+          {board.warnings.length > 0 && <p className="notes">Notes: {board.warnings.join(" / ")}</p>}
           <p className="notes">
-            参照 = 直近 15 分に約定のある無期限先物の出来高上位 5 市場の中央値。誤差幅 = その 5 市場の最小〜最大（下限 ±10 bps）。参照が取れない銘柄は値を作らない。売買の合図ではない。
+            Reference = median of the top 5 perpetual-futures markets by volume that traded in the last 15 minutes. Error band = min–max of those 5 markets (at least ±10 bps).
+            A tagged row (thin: pool reserves under $50k; stale: no trades in the last hour) is not highlighted. With no reference, nothing is estimated. Not trading advice.
+          </p>
+          <p className="notes">
+            US market state: holidays and early closes follow NYSE&apos;s official calendar (nyse.com/trade/hours-calendars), checked through {CALENDAR_VERIFIED_THROUGH}; later dates use weekday and clock only.
+            On early-close days NYSE American/Arca/National/Texas late sessions end at 5:00 pm ET; Nasdaq&apos;s extended hours on those days are unconfirmed.
           </p>
         </>
       )}
-      <footer>
-        Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a>
-      </footer>
+      <Footer />
     </main>
   );
 }
