@@ -18,9 +18,11 @@ const state: State = (g.__cg ??= { cache: new Map(), inflight: new Map(), day: "
 
 export class BudgetExceeded extends Error {}
 
+/** 1 日（UTC）の上限。既定は本番 12,000・開発 3,000。CG_DAILY_LIMIT で上書き */
 export function dailyLimit(): number {
   const n = Number(process.env.CG_DAILY_LIMIT);
-  return Number.isFinite(n) && n > 0 ? n : 3000;
+  if (Number.isFinite(n) && n > 0) return n;
+  return process.env.NODE_ENV === "production" ? 12_000 : 3_000;
 }
 
 export function callsToday(): number {
@@ -71,6 +73,8 @@ export async function cgGet<T>(
   path: string,
   params: Record<string, string | number> = {},
   ttlMs = 60_000,
+  /** false のとき、失敗しても古いキャッシュを返さず例外にする（同時刻の組を作るときに使う） */
+  allowStale = true,
 ): Promise<CgResult<T>> {
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
   const url = `${BASE}${path}${qs ? `?${qs}` : ""}`;
@@ -87,7 +91,7 @@ export async function cgGet<T>(
     state.cache.set(url, { at: Date.now(), value });
     return { data: value as T, stale: false };
   } catch (e) {
-    if (hit) return { data: hit.value as T, stale: true };
+    if (hit && allowStale) return { data: hit.value as T, stale: true };
     throw e;
   }
 }

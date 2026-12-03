@@ -41,27 +41,42 @@ export function parseMultiplier(account: ParsedMint | null | undefined, nowSec: 
   return effectiveMultiplier(stored, num(s.newMultiplier), num(s.newMultiplierEffectiveTimestamp) ?? 0, nowSec);
 }
 
-const rpcUrl = () => process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
+export const rpcUrl = () => process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
 
-/** mint の一覧をまとめて 1 回の RPC（getMultipleAccounts）で読む。読めなかった mint は null。 */
-export async function fetchMultipliers(mints: string[], nowSec = Math.floor(Date.now() / 1000)) {
-  const out = new Map<string, Multiplier | null>();
-  if (mints.length === 0) return out;
+export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const res = await fetch(rpcUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "getMultipleAccounts",
-      params: [mints, { encoding: "jsonParsed" }],
-    }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`Solana RPC ${res.status}`);
-  const j = (await res.json()) as { result?: { value?: (ParsedMint | null)[] }; error?: { message?: string } };
-  if (j.error) throw new Error(`Solana RPC: ${j.error.message ?? "error"}`);
-  const values = j.result?.value ?? [];
-  mints.forEach((m, i) => out.set(m, parseMultiplier(values[i], nowSec)));
+  const j = (await res.json()) as { result?: T; error?: { message?: string } };
+  if (j.error || j.result === undefined) throw new Error(`Solana RPC: ${j.error?.message ?? "empty"}`);
+  return j.result;
+}
+
+export type MintInfo = { decimals: number; multiplier: Multiplier | null };
+
+export function parseDecimals(account: ParsedMint | null | undefined): number | null {
+  const d = (account?.data?.parsed?.info as { decimals?: unknown } | undefined)?.decimals;
+  return typeof d === "number" ? d : null;
+}
+
+/** mint の一覧をまとめて 1 回の RPC（getMultipleAccounts）で読む。読めなかった mint は null。 */
+export async function fetchMintInfos(mints: string[], nowSec = Math.floor(Date.now() / 1000)) {
+  const out = new Map<string, MintInfo | null>();
+  if (mints.length === 0) return out;
+  const r = await rpc<{ value: (ParsedMint | null)[] }>("getMultipleAccounts", [mints, { encoding: "jsonParsed" }]);
+  mints.forEach((m, i) => {
+    const decimals = parseDecimals(r.value[i]);
+    out.set(m, decimals === null ? null : { decimals, multiplier: parseMultiplier(r.value[i], nowSec) });
+  });
   return out;
+}
+
+/** 倍率だけが要るとき用 */
+export async function fetchMultipliers(mints: string[], nowSec = Math.floor(Date.now() / 1000)) {
+  const infos = await fetchMintInfos(mints, nowSec);
+  return new Map([...infos].map(([k, v]) => [k, v?.multiplier ?? null]));
 }

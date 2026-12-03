@@ -1,0 +1,262 @@
+{
+ "asset": "BRK.Bx",
+ "source": {
+  "token": "CoinGecko onchain API: hourly OHLCV close of the genuine BRK.Bx pools (median across pools); research-repo data/p0e_result.json; fetched 2026-12-02 22:25 UTC",
+  "futures": "Binance USDT-M perpetual BRKBUSDT hourly close (public API); research-repo data/p0f_result.json",
+  "volume": "sum of hourly USD volume of the genuine BRK.Bx pools (CoinGecko onchain)"
+ },
+ "hours": [
+  {
+   "t": 1796122800,
+   "token": 574.97,
+   "futures": 574.5,
+   "diffBps": 8.1,
+   "volumeUsd": 276
+  },
+  {
+   "t": 1796126400,
+   "token": 575.3,
+   "futures": 574.17,
+   "diffBps": 19.6,
+   "volumeUsd": 1824
+  },
+  {
+   "t": 1796130000,
+   "token": 573.95,
+   "futures": 574.84,
+   "diffBps": -15.4,
+   "volumeUsd": 350
+  },
+  {
+   "t": 1796133600,
+   "token": 576.24,
+   "futures": 576.94,
+   "diffBps": -12.2,
+   "volumeUsd": 2580
+  },
+  {
+   "t": 1796137200,
+   "token": 574.6,
+   "futures": 576.96,
+   "diffBps": -41.0,
+   "volumeUsd": 531
+  },
+  {
+   "t": 1796140800,
+   "token": 575.19,
+   "futures": 577.55,
+   "diffBps": -40.9,
+   "volumeUsd": 145
+  },
+  {
+   "t": 1796144400,
+   "token": 574.76,
+   "futures": 576.43,
+   "diffBps": -28.9,
+   "volumeUsd": 18
+  },
+  {
+   "t": 1796148000,
+   "token": 577.4,
+   "futures": 577.89,
+   "diffBps": -8.5,
+   "volumeUsd": 85
+  },
+  {
+   "t": 1796151600,
+   "token": 577.56,
+   "futures": 577.04,
+   "diffBps": 8.9,
+   "volumeUsd": 104
+  },
+  {
+   "t": 1796155200,
+   "token": 575.18,
+   "futures": 575.68,
+   "diffBps": -8.7,
+   "volumeUsd": 245
+  },
+  {
+   "t": 1796158800,
+   "token": 574.91,
+   "futures": 575.23,
+   "diffBps": -5.5,
+   "volumeUsd": 734
+  },
+  {
+   "t": 1796162400,
+   "token": 574.42,
+   "futures": 576.74,
+   "diffBps": -40.3,
+   "volumeUsd": 333
+  },
+  {
+   "t": 1796166000,
+   "token": 567.05,
+   "futures": 565.91,
+   "diffBps": 20.1,
+   "volumeUsd": 11029846
+  },
+  {
+   "t": 1796169600,
+   "token": 569.82,
+   "futures": 567.03,
+   "diffBps": 49.2,
+   "volumeUsd": 6521351
+  },
+  {
+   "t": 1796173200,
+   "token": 567.56,
+   "futures": 567.35,
+   "diffBps": 3.7,
+   "volumeUsd": 1995351
+  },
+  {
+   "t": 1796176800,
+   "token": 571.4,
+   "futures": 568.56,
+   "diffBps": 50.0,
+   "volumeUsd": 1710984
+  },
+  {
+   "t": 1796180400,
+   "token": 570.7,
+   "futures": 568.28,
+   "diffBps": 42.5,
+   "volumeUsd": 2074678
+  },
+  {
+   "t": 1796184000,
+   "token": 570.62,
+   "futures": 568.73,
+   "diffBps": 33.2,
+   "volumeUsd": 2597792
+  },
+  {
+   "t": 1796187600,
+   "token": 568.05,
+   "futures": 568.68,
+   "diffBps": -11.0,
+   "volumeUsd": 841182
+  },
+  {
+   "t": 1796191200,
+   "token": 568.85,
+   "futures": 568.95,
+   "diffBps": -1.8,
+   "volumeUsd": 475012
+  },
+  {
+   "t": 1796194800,
+   "token": 566.01,
+   "futures": 564.92,
+   "diffBps": 19.3,
+   "volumeUsd": 471361
+  },
+  {
+   "t": 1796198400,
+   "token": 564.63,
+   "futures": 566.4,
+   "diffBps": -31.3,
+   "volumeUsd": 952876
+  },
+  {
+   "t": 1796202000,
+   "token": 567.76,
+   "futures": 567.23,
+   "diffBps": 9.3,
+   "volumeUsd": 420423
+  },
+  {
+   "t": 1796205600,
+   "token": 567.61,
+   "futures": 567.45,
+   "diffBps": 2.8,
+   "volumeUsd": 1430423
+  },
+  {
+   "t": 1796209200,
+   "token": 565.9,
+   "futures": 567.51,
+   "diffBps": -28.4,
+   "volumeUsd": 511120
+  },
+  {
+   "t": 1796212800,
+   "token": 568.22,
+   "futures": 569.94,
+   "diffBps": -30.1,
+   "volumeUsd": 357814
+  },
+  {
+   "t": 1796216400,
+   "token": 571.0,
+   "futures": 570.22,
+   "diffBps": 13.7,
+   "volumeUsd": 276700
+  },
+  {
+   "t": 1796220000,
+   "token": 569.93,
+   "futures": 569.84,
+   "diffBps": 1.6,
+   "volumeUsd": 446916
+  },
+  {
+   "t": 1796223600,
+   "token": 573.03,
+   "futures": 573.86,
+   "diffBps": -14.4,
+   "volumeUsd": 554863
+  },
+  {
+   "t": 1796227200,
+   "token": 574.14,
+   "futures": 574.74,
+   "diffBps": -10.4,
+   "volumeUsd": 627694
+  },
+  {
+   "t": 1796230800,
+   "token": 574.78,
+   "futures": 574.38,
+   "diffBps": 6.9,
+   "volumeUsd": 284855
+  },
+  {
+   "t": 1796234400,
+   "token": 575.11,
+   "futures": 575.22,
+   "diffBps": -2.0,
+   "volumeUsd": 215781
+  },
+  {
+   "t": 1796238000,
+   "token": 576.37,
+   "futures": 578.29,
+   "diffBps": -33.2,
+   "volumeUsd": 390580
+  },
+  {
+   "t": 1796241600,
+   "token": 578.03,
+   "futures": 578.19,
+   "diffBps": -2.9,
+   "volumeUsd": 173267
+  },
+  {
+   "t": 1796245200,
+   "token": 575.74,
+   "futures": 577.43,
+   "diffBps": -29.2,
+   "volumeUsd": 251514
+  },
+  {
+   "t": 1796248800,
+   "token": 576.05,
+   "futures": 577.35,
+   "diffBps": -22.6,
+   "volumeUsd": 62471
+  }
+ ]
+}

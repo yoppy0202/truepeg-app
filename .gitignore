@@ -12,3 +12,6 @@ next-env.d.ts
 .cache/
 *.log
 .vercel/
+
+# Next.js が自動生成するエージェント向け文書（コミットしない）
+AGENTS.md

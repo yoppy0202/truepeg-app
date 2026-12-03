@@ -1,0 +1,114 @@
+// 銘柄の詳細: プール一覧と価格差、参照の内訳、倍率、売り見積もり。
+import { cgGet } from "./coingecko";
+import { perShare } from "./fairvalue";
+import { quoteSellRaw, sellAmountRaw, summarizeQuote, type SellQuote } from "./jupiter";
+import { mintInfos, snapshotStore } from "./board";
+import { MIN_RESERVE_USD, loadUniverse } from "./universe";
+import { parsePool } from "./snapshot";
+import type { Multiplier, Reference } from "./types";
+
+export type PoolRow = {
+  address: string;
+  name: string;
+  dex: string | null;
+  price: number | null;
+  perShare: number | null;
+  reserve: number | null;
+  vol24: number | null;
+  tradesH1: number | null;
+  /** 残高 $10k 以上（価格差の計算に使う） */
+  counted: boolean;
+};
+
+export type TokenDetail = {
+  ticker: string;
+  mint: string;
+  asOf: number;
+  /** 今回の取得に失敗して前回の組を使っている */
+  stale: boolean;
+  pools: PoolRow[];
+  /** 残高 $10k 以上のプールだけでの 1 株あたり価格の最大 − 最小（USD と bps） */
+  poolSpread: { usd: number; bps: number; n: number } | null;
+  reference: Reference | null;
+  multiplier: Multiplier | null;
+  /** 売り見積もり。取れなければ null（「見積もり不可」） */
+  quotes: { sell1k: SellQuote | null; sell10k: SellQuote | null; notes: { sell1k: string | null; sell10k: string | null } };
+};
+
+type PoolItem = {
+  attributes?: Record<string, unknown> & { address?: string; name?: string; pool_created_at?: string };
+  relationships?: { base_token?: { data?: { id?: string } }; dex?: { data?: { id?: string } } };
+};
+
+export function spreadOf(pools: PoolRow[]): TokenDetail["poolSpread"] {
+  const xs = pools.filter((p) => p.counted && p.perShare !== null).map((p) => p.perShare as number);
+  if (xs.length < 2) return null;
+  const min = Math.min(...xs);
+  const max = Math.max(...xs);
+  return { usd: max - min, bps: (max / min - 1) * 1e4, n: xs.length };
+}
+
+export async function getTokenDetail(ticker: string): Promise<TokenDetail | null> {
+  const uni = await loadUniverse();
+  const entry = uni.entries.find((e) => e.ticker.toLowerCase() === ticker.toLowerCase());
+  if (!entry) return null;
+
+  const [{ snap, fresh }, infos, pools] = await Promise.all([
+    snapshotStore().get(),
+    mintInfos([entry.mint]),
+    cgGet<{ data?: PoolItem[] }>(`/onchain/networks/solana/tokens/${entry.mint}/pools`, { include: "dex", page: 1 }, 120_000),
+  ]);
+  const info = infos.get(entry.mint) ?? null;
+  const m = info?.multiplier ?? null;
+
+  const rows: PoolRow[] = [];
+  for (const d of pools.data.data ?? []) {
+    // この銘柄を base に持つプールだけ（株建てのミームなど、quote 側の相手は除く）
+    if (d.relationships?.base_token?.data?.id !== `solana_${entry.mint}`) continue;
+    const a = d.attributes ?? {};
+    const p = parsePool(a as Parameters<typeof parsePool>[0]);
+    rows.push({
+      address: String(a.address ?? ""),
+      name: String(a.name ?? ""),
+      dex: d.relationships?.dex?.data?.id ?? null,
+      price: p.price,
+      perShare: perShare(p.price, m),
+      reserve: p.reserve,
+      vol24: p.vol24,
+      tradesH1: p.tradesH1,
+      counted: (p.reserve ?? 0) >= MIN_RESERVE_USD && p.price !== null,
+    });
+  }
+  rows.sort((a, b) => (b.reserve ?? 0) - (a.reserve ?? 0));
+
+  const ref = snap.refs[entry.rwaId] ?? null;
+  const main = snap.pools[entry.poolAddress];
+  let sell1k: SellQuote | null = null;
+  let sell10k: SellQuote | null = null;
+  const notes: { sell1k: string | null; sell10k: string | null } = { sell1k: null, sell10k: null };
+  if (info && m && main?.price) {
+    for (const usd of [1000, 10_000]) {
+      const r = await quoteSellRaw(entry.mint, sellAmountRaw(usd, main.price, info.decimals));
+      const q = r.out === null ? null : summarizeQuote(usd, r.out, main.price, info.decimals, m, ref?.price ?? null);
+      if (usd === 1000) {
+        sell1k = q;
+        notes.sell1k = r.reason;
+      } else {
+        sell10k = q;
+        notes.sell10k = r.reason;
+      }
+    }
+  }
+
+  return {
+    ticker: entry.ticker,
+    mint: entry.mint,
+    asOf: snap.asOf,
+    stale: !fresh || pools.stale,
+    pools: rows,
+    poolSpread: spreadOf(rows),
+    reference: ref,
+    multiplier: m,
+    quotes: { sell1k, sell10k, notes },
+  };
+}

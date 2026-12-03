@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Nav } from "@/app/nav";
 import type { Board, BoardRow } from "@/lib/types";
 
 const STATE_LABEL = { regular: "取引時間", extended: "時間外", closed: "休場" } as const;
@@ -19,6 +20,7 @@ function remaining(sec: number): string {
 function Deviation({ r }: { r: BoardRow }) {
   if (!r.reference) return <span className="dim">参照なし</span>;
   if (r.deviationBps === null) return <span className="dim">—</span>;
+  if (r.thin || r.old) return <span className="dim" title="印の付いた銘柄は強調しない">{bps(r.deviationBps)}</span>;
   if (r.withinBand) return <span className="dim" title={`誤差幅 ±${Math.round(r.reference.bandBps)} bps の内側`}>判定不能（誤差の範囲） {bps(r.deviationBps)}</span>;
   return <span className={r.deviationBps > 0 ? "warn" : "bad"}>{bps(r.deviationBps)}</span>;
 }
@@ -27,7 +29,11 @@ function Row({ r }: { r: BoardRow }) {
   const m = r.multiplier;
   return (
     <tr>
-      <td title={r.mint}><strong>{r.ticker}</strong></td>
+      <td title={r.mint}>
+        <a href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></a>
+        {r.thin && <span className="badge" title="採用プールの残高が $50k 未満（最後の約定の値）"> 薄い</span>}
+        {r.old && <span className="badge" title="直近 1 時間の約定が 0 件（古い値）"> 古い</span>}
+      </td>
       <td>{r.thinPool ? <span className="dim">残高不足</span> : usd(r.perShare)}</td>
       <td>
         {r.reference ? (
@@ -83,7 +89,8 @@ export default function Page() {
 
   return (
     <main>
-      <h1>TruePeg</h1>
+      <Nav />
+      <h1>一覧</h1>
       <p className="sub">Solana のトークン化株を、チェーン上の倍率で 1 株あたりに直し、24 時間動く先物と誤差幅つきで比べる。</p>
       {err && <p className="bad">取得に失敗: {err}</p>}
       {!board && !err && <p className="dim">読み込み中（初回は銘柄の発見に数十秒かかる）…</p>}
@@ -91,8 +98,8 @@ export default function Page() {
         <>
           <div className="meta">
             <span>米国市場: <span className="badge">{STATE_LABEL[board.marketState]}</span></span>
-            <span>更新: {new Date(board.asOf * 1000).toISOString().slice(11, 19)} UTC</span>
-            {board.stale && <span className="warn">古いキャッシュを表示中</span>}
+            <span>価格と先物の取得時刻: {new Date(board.asOf * 1000).toISOString().slice(11, 16)} UTC（同時刻の組）</span>
+            {board.stale && <span className="warn">更新に失敗したため、{new Date(board.asOf * 1000).toISOString().slice(11, 16)} UTC 時点の組を表示中</span>}
           </div>
           <div className="table-wrap">
             <table>

@@ -30,3 +30,11 @@ tr:last-child td { border-bottom: 0; }
 .notes { color: var(--muted); font-size: 12px; margin-top: 12px; }
 footer { margin-top: 24px; color: var(--muted); font-size: 12px; }
 footer a { color: inherit; }
+.nav { display: flex; gap: 16px; align-items: baseline; margin-bottom: 16px; }
+.nav a { color: var(--fg); text-decoration: none; }
+.nav a:not(:first-child) { color: var(--muted); }
+h2 { font-size: 16px; margin: 24px 0 8px; }
+a { color: inherit; }
+input[type=text] { width: min(560px, 100%); padding: 8px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
