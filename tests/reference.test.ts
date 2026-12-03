@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MIN_BAND_BPS } from "@/lib/params";
 import { computeReference, type DerivativeRow } from "@/lib/reference";
 
 const NOW = 1_796_000_000;
@@ -21,9 +22,10 @@ describe("参照価格", () => {
     expect(r.bandBps).toBeCloseTo((1 - 98.48 / 98.69) * 1e4, 0); // 約 21bps
   });
 
-  it("誤差幅の下限は ±10bps", () => {
+  it("誤差幅の下限は params の MIN_BAND_BPS（0.20%）", () => {
     const rows = [row("A", 60.22, 5), row("B", 60.23, 4), row("C", 60.23, 3)];
-    expect(computeReference(rows, NOW)!.bandBps).toBe(10);
+    expect(computeReference(rows, NOW)!.bandBps).toBe(MIN_BAND_BPS);
+    expect(MIN_BAND_BPS).toBe(20);
   });
 
   it("15 分より古い約定・無期限以外は使わない", () => {

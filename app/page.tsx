@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { VerdictChip } from "@/app/chip";
+import { Liq } from "@/app/liq";
 import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { gapCells, labelOf, splitRows, summarize } from "@/lib/boardView";
-import { ageLabel, durationLabel, hhmm, pctRange, usd } from "@/lib/format";
+import { ageLabel, durationLabel, hhmm, pctAbs, pctRange, usd } from "@/lib/format";
+import { MIN_BAND_BPS } from "@/lib/params";
 import { INTRO_HEADING, INTRO_SECOND, introExample } from "@/lib/intro";
 import { marketInfo } from "@/lib/fairvalue";
 import type { Board, BoardRow } from "@/lib/types";
@@ -18,7 +20,8 @@ function remaining(sec: number): string {
 function Flags({ r }: { r: BoardRow }) {
   return (
     <>
-      {r.thin && <span className="badge" title="Under $50k in the main pool. Prices here move easily and may not be tradable at size.">Low liquidity</span>}
+      {r.liquidityState === "empty" && <span className="badge alert" title="Onchain liquidity is under 10% of the displayed figure. The pool holds almost nothing.">Empty pool</span>}
+      {r.thin && r.liquidityState !== "empty" && <span className="badge" title="Under $50k in the main pool. Prices here move easily and may not be tradable at size.">Low liquidity</span>}
       {r.old && <span className="badge" title="No trade in the last hour. The price shown is the last trade, not a live quote.">Stale price</span>}
       {r.unreliable && <span className="badge alert" title="The pool's price per share is 20% or more away from the reference price.">Unreliable pool price</span>}
     </>
@@ -37,7 +40,7 @@ function VerdictCell({ r }: { r: BoardRow }) {
   const tip =
     label === "Not comparable"
       ? (r.why ?? undefined)
-      : `Confidence ${pctRange(r.bandBps)} = max(0.10%, spread across exchanges) ${pctRange(r.exchangeBps)} + quote age effect ${pctRange(r.timeBps)}`;
+      : `Confidence ${pctRange(r.bandBps)} = max(${pctAbs(MIN_BAND_BPS)}, spread across exchanges) ${pctRange(r.exchangeBps)} + quote age effect ${pctRange(r.timeBps)}`;
   return (
     <span className="verdict" title={tip}>
       <VerdictChip label={label} />
@@ -90,7 +93,7 @@ function Row({ r, why }: { r: BoardRow; why?: boolean }) {
       <td>
         {m?.pending && m.next ? <span className="warn">{m.next.toFixed(5)} ({remaining(r.secondsToChange ?? 0)})</span> : <span className="dim">—</span>}
       </td>
-      <td>{r.reserveUsd === null ? "—" : usd(r.reserveUsd, 0)}</td>
+      <td><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} /></td>
       <td className="dim">{ageLabel(r.refAgeSec)}</td>
       {why && <td className="wrap dim">{r.why ?? "—"}</td>}
     </tr>
@@ -123,7 +126,7 @@ function Cards({ rows }: { rows: BoardRow[] }) {
           </div>
           <div className="line"><span>Price per share</span><b><PerShare r={r} /></b></div>
           <div className="line"><span>Reference price</span><b>{r.reference ? <>{usd(r.reference.price)} <span className="dim">{pctRange(r.bandBps)}</span></> : "—"}</b></div>
-          <div className="line"><span>Liquidity</span><b>{r.reserveUsd === null ? "—" : usd(r.reserveUsd, 0)}</b></div>
+          <div className="line"><span>Liquidity</span><b><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} /></b></div>
         </div>
       ))}
     </div>
@@ -134,7 +137,7 @@ function Intro({ board }: { board: Board | null }) {
   const example = board ? introExample(board.rows) : null;
   return (
     <div className="intro">
-      <p>{example ?? "Loading a live example…"}</p>
+      <p>{example ?? (board ? "No live example is available right now (see the notice below)." : "Loading a live example…")}</p>
       <p>{INTRO_SECOND}</p>
     </div>
   );
@@ -198,12 +201,17 @@ export default function Page() {
             <span>Updated {hhmm(board.asOf)} UTC</span>
           </div>
           {board.stale && <p className="warn">Refresh failed; showing the {hhmm(board.asOf)} UTC data</p>}
+          {board.warnings.map((w) => <p className="warn" key={w}>{w}</p>)}
 
-          <BoardTable rows={split.comparable} />
-          <Cards rows={split.comparable} />
+          {split.comparable.length > 0 && (
+            <>
+              <BoardTable rows={split.comparable} />
+              <Cards rows={split.comparable} />
+            </>
+          )}
 
           {split.notComparable.length > 0 && (
-            <details className="fold">
+            <details className="fold" open={split.comparable.length === 0}>
               <summary>
                 Not comparable ({split.notComparable.length}) <span className="dim">· no reference, low liquidity or stale price; nothing is estimated for these</span>
               </summary>
@@ -218,7 +226,6 @@ export default function Page() {
               <ul>{board.notListed.map((n) => <li key={n.ticker + n.reason}>{n.ticker}: {n.reason}</li>)}</ul>
             </details>
           )}
-          {board.warnings.length > 0 && <p className="notes">Notes: {board.warnings.join(" / ")}</p>}
           <p className="more">
             How the reference price, the confidence range and the verdicts are worked out: <Link href="/method">How it works</Link>. Not financial advice.
           </p>

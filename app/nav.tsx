@@ -3,7 +3,7 @@ import Link from "next/link";
 export function Nav() {
   return (
     <nav className="nav">
-      <Link href="/"><strong>TruePeg</strong></Link>
+      <Link href="/" className="wordmark">True<span>Peg</span></Link>
       <Link href="/">Board</Link>
       <Link href="/flow">Flow</Link>
       <Link href="/check">Check a trade</Link>
