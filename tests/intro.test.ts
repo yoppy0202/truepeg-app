@@ -23,12 +23,9 @@ describe("一覧の先頭の説明（実測の 1 例）", () => {
   it("STRCx の値から文を作る（固定の文言ではない）", () => {
     const s = introExample([row("NVDAx", 152, 1.00282, 151.5), row("STRCx", 109.483, 1.10916, 98.69)])!;
     expect(s).toContain("STRCx");
-    expect(s).toContain("$109.48");
-    expect(s).toContain("$98.69");
-    expect(s).toContain("+1,094 bps");
-    expect(s).toContain("1.10916");
-    expect(s).toContain("+2 bps");
-    expect(s).toContain("in band, error band ±37 bps");
+    expect(s).toContain("Ignore it and STRCx looks 10.9% above the stock.");
+    expect(s).toContain("Apply it and the gap is 0.02%.");
+    expect(s).not.toContain("bps");
   });
 
   it("値が変われば文も変わる", () => {

@@ -58,13 +58,23 @@ const st = (g.__jup ??= { chain: Promise.resolve(), cache: new Map() });
 
 /** 売り見積もり（USDC の最小単位）。失敗・経路なしは null。同じ入力は 60 秒キャッシュ、呼び出しは全体で直列 */
 export function quoteSellRaw(mint: string, amountRaw: number): Promise<QuoteResult> {
-  const key = `${mint}:${amountRaw}`;
+  return quoteRaw(mint, USDC_MINT, amountRaw);
+}
+
+/** 買い見積もり: USDC（最小単位）→ トークン。out はトークンの最小単位 */
+export function quoteBuyRaw(mint: string, usdcRaw: number): Promise<QuoteResult> {
+  return quoteRaw(USDC_MINT, mint, usdcRaw);
+}
+
+/** 見積もり 1 件。同じ（入力・出力・数量）は 60 秒キャッシュ、呼び出しは全体で直列（2.2 秒あけて約 0.45 回/秒 < 0.5 回/秒） */
+export function quoteRaw(inputMint: string, outputMint: string, amountRaw: number): Promise<QuoteResult> {
+  const key = `${inputMint}:${outputMint}:${amountRaw}`;
   const hit = st.cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.r);
   const run = async (): Promise<QuoteResult> => {
     let r: QuoteResult = { out: null, reason: "unavailable" };
     try {
-      const res = await fetch(`${BASE}?inputMint=${mint}&outputMint=${USDC_MINT}&amount=${amountRaw}`, {
+      const res = await fetch(`${BASE}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amountRaw}`, {
         headers: { accept: "application/json" },
         cache: "no-store",
         signal: AbortSignal.timeout(10_000),
@@ -83,4 +93,34 @@ export function quoteSellRaw(mint: string, amountRaw: number): Promise<QuoteResu
   const p = st.chain.then(run, run);
   st.chain = p;
   return p;
+}
+
+export type SizeQuote = {
+  usd: number;
+  side: "sell" | "buy";
+  /** Sell: 受取額（USDC）、Buy: 支払額（USDC） */
+  usdc: number;
+  shares: number;
+  pricePerShare: number;
+  /** 参照価格に対する差（内部単位 1/100 %）。Sell は受取が低いと負、Buy は支払が高いと正。参照が無ければ null */
+  costBps: number | null;
+  /** 同じ差を USD で（受取・支払 − 株数 × 参照価格）。参照が無ければ null */
+  costUsd: number | null;
+};
+
+/** Sell: トークン → USDC の見積もり。tokensRaw は売った最小単位の数量 */
+export function summarizeSell(usd: number, tokensRaw: number, outUsdcRaw: number, decimals: number, m: Multiplier, refPrice: number | null): SizeQuote {
+  const shares = (tokensRaw / 10 ** decimals) * m.effective;
+  const usdc = outUsdcRaw / 10 ** USDC_DECIMALS;
+  const pricePerShare = usdc / shares;
+  const ok = !!refPrice && refPrice > 0;
+  return { usd, side: "sell", usdc, shares, pricePerShare, costBps: ok ? (pricePerShare / (refPrice as number) - 1) * 1e4 : null, costUsd: ok ? usdc - shares * (refPrice as number) : null };
+}
+
+/** Buy: USDC → トークンの見積もり。outTokensRaw は受け取るトークンの最小単位 */
+export function summarizeBuy(usd: number, outTokensRaw: number, decimals: number, m: Multiplier, refPrice: number | null): SizeQuote {
+  const shares = (outTokensRaw / 10 ** decimals) * m.effective;
+  const pricePerShare = usd / shares;
+  const ok = !!refPrice && refPrice > 0;
+  return { usd, side: "buy", usdc: usd, shares, pricePerShare, costBps: ok ? (pricePerShare / (refPrice as number) - 1) * 1e4 : null, costUsd: ok ? usd - shares * (refPrice as number) : null };
 }

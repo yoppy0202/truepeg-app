@@ -1,0 +1,299 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Footer, Nav } from "@/app/nav";
+import { Term } from "@/app/tip";
+import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
+import { pct, usd } from "@/lib/format";
+import { SAMPLE_ADDRESS } from "@/lib/sample";
+import type { CheckBase } from "@/lib/check";
+import type { SizeQuote } from "@/lib/jupiter";
+import type { HoldingsResult } from "@/lib/holdingsService";
+import type { Board } from "@/lib/types";
+
+type Side = "sell" | "buy";
+type Row = { usd: number; label: string; state: "loading" | "ok" | "none" | "error"; quote?: SizeQuote };
+
+const usdSigned = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${usd(Math.abs(x))}`);
+const levelClass = { OK: "ok", Caution: "caution", Warning: "warning" } as const;
+
+export default function CheckPage() {
+  const [tickers, setTickers] = useState<string[]>([]);
+  const [token, setToken] = useState("STRCx");
+  const [side, setSide] = useState<Side>("sell");
+  const [amount, setAmount] = useState("1000");
+  const [base, setBase] = useState<CheckBase | null>(null);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [done, setDone] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [addr, setAddr] = useState("");
+  const [hold, setHold] = useState<HoldingsResult | null>(null);
+  const [holdErr, setHoldErr] = useState<string | null>(null);
+  const runId = useRef(0);
+  const ran = useRef<{ side: Side; usd: number } | null>(null);
+
+  const run = useCallback(async (t: string, s: Side, amountUsd: number) => {
+    const id = ++runId.current;
+    setBusy(true);
+    setErr(null);
+    setBase(null);
+    setDone(false);
+    const sizes = ladderSizes(amountUsd);
+    setRows(sizes.map((z) => ({ ...z, state: "loading" })));
+    ran.current = { side: s, usd: amountUsd };
+    try {
+      const r = await fetch(`/api/check?token=${encodeURIComponent(t)}`, { cache: "no-store" });
+      const j = await r.json();
+      if (id !== runId.current) return;
+      if (!r.ok) {
+        setErr(j.error ?? `HTTP ${r.status}`);
+        setRows([]);
+        return;
+      }
+      setBase(j);
+      // 入力額を先に、残りは小さい順に。取れた分から表示する
+      const order = [...sizes].sort((a, b) => (a.usd === amountUsd ? -1 : b.usd === amountUsd ? 1 : a.usd - b.usd));
+      for (const z of order) {
+        const q = await fetch(`/api/quote?token=${encodeURIComponent(t)}&side=${s}&amount=${z.usd}`, { cache: "no-store" });
+        const qj = await q.json();
+        if (id !== runId.current) return;
+        const next: Row = !q.ok ? { ...z, state: "error" } : qj.ok ? { ...z, state: "ok", quote: qj.quote } : { ...z, state: qj.reason === "No route at this size" ? "none" : "error" };
+        setRows((prev) => prev.map((p) => (p.usd === z.usd ? next : p)));
+      }
+      if (id === runId.current) setDone(true);
+    } catch (e) {
+      if (id === runId.current) setErr((e as Error).message);
+    } finally {
+      if (id === runId.current) setBusy(false);
+    }
+  }, []);
+
+  const lookWallet = useCallback(async (a: string) => {
+    setHoldErr(null);
+    setHold(null);
+    try {
+      const r = await fetch(`/api/holdings?address=${encodeURIComponent(a)}&quotes=0`, { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) setHoldErr(j.error === "invalid address" ? "That does not look like a Solana address" : (j.error ?? `HTTP ${r.status}`));
+      else setHold(j);
+    } catch (e) {
+      setHoldErr((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/board", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((b: Board) => setTickers((b.rows ?? []).filter((r) => r.poolPrice !== null).map((r) => r.ticker)))
+      .catch(() => undefined);
+    // /check?token=STRCx&side=sell&amount=10000 で、その内容をすぐ確認する。/check#<address> で、そのアドレスの保有を並べる
+    const q = new URLSearchParams(window.location.search);
+    const t = q.get("token");
+    const s = q.get("side") === "buy" ? "buy" : "sell";
+    const a = Number(q.get("amount"));
+    if (t) {
+      setToken(t);
+      setSide(s);
+      if (Number.isFinite(a) && a >= 1) {
+        setAmount(String(a));
+        run(t, s, a);
+      }
+    }
+    const h = window.location.hash.slice(1);
+    if (h) {
+      setAddr(h);
+      lookWallet(h);
+    }
+  }, [run, lookWallet]);
+
+  const amountUsd = Number(amount);
+  const valid = Number.isFinite(amountUsd) && amountUsd >= 1 && amountUsd <= 10_000_000;
+  const mine = rows.find((r) => ran.current && r.usd === ran.current.usd);
+  const ladder: LadderRow[] = rows.map((r) => ({ usd: r.usd, label: r.label, costBps: r.quote?.costBps ?? null }));
+  const best = largestWithin(ladder, ran.current?.side ?? side);
+
+  return (
+    <main>
+      <Nav />
+      <h1>Check a trade</h1>
+      <p className="sub">Facts and numbers to look at right before you swap. TruePeg does not tell you to buy, sell or wait.</p>
+      <p className="sub"><strong>TruePeg never asks you to connect a wallet. Paste an address; everything is read-only.</strong></p>
+
+      <div className="form">
+        <label>
+          Token
+          <select value={token} onChange={(e) => setToken(e.target.value)}>
+            {(tickers.length ? tickers : [token]).map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </label>
+        <label>
+          Side
+          <select value={side} onChange={(e) => setSide(e.target.value as Side)}>
+            <option value="sell">Sell</option>
+            <option value="buy">Buy</option>
+          </select>
+        </label>
+        <label>
+          Amount (USD)
+          <input type="number" min={1} max={10000000} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        <button className="primary" disabled={busy || !valid} onClick={() => run(token, side, amountUsd)}>Check</button>
+      </div>
+
+      <details className="not-listed" open={!!hold || !!addr}>
+        <summary>Optional: paste an address to pick from the xStocks it holds</summary>
+        <div className="row">
+          <input type="text" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Solana address" spellCheck={false} />
+          <button disabled={!addr.trim()} onClick={() => lookWallet(addr.trim())}>Show holdings</button>
+          <button onClick={() => { setAddr(SAMPLE_ADDRESS.address); lookWallet(SAMPLE_ADDRESS.address); }}>Try the sample</button>
+        </div>
+        <p className="notes">Sample = {SAMPLE_ADDRESS.label}</p>
+        {holdErr && <p className="bad">{holdErr}</p>}
+        {hold && (hold.holdings.length === 0 ? (
+          <p className="dim">No genuine xStocks found at this address.</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Token</th>
+                  <th><Term t="Onchain balance" /></th>
+                  <th><Term t="Multiplier" /></th>
+                  <th><Term t="Displayed balance (shares)" /></th>
+                  <th>Value at pool price</th>
+                  <th>Value at reference price</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {hold.holdings.map((h) => (
+                  <tr key={h.mint}>
+                    <td><strong>{h.ticker}</strong></td>
+                    <td>{h.rawQty.toLocaleString("en-US", { maximumFractionDigits: 6 })}</td>
+                    <td>{h.multiplier === null ? "—" : h.multiplier.toFixed(5)}</td>
+                    <td>{h.shares === null ? "—" : h.shares.toLocaleString("en-US", { maximumFractionDigits: 6 })}</td>
+                    <td>{usd(h.valuePool)}</td>
+                    <td>{h.valueRef === null ? <span className="dim">no reference</span> : usd(h.valueRef)}</td>
+                    <td>
+                      <button
+                        disabled={busy || h.valuePool === null || h.valuePool < 1}
+                        onClick={() => {
+                          const v = Math.max(1, Math.round(h.valuePool ?? 0));
+                          setToken(h.ticker);
+                          setSide("sell");
+                          setAmount(String(v));
+                          run(h.ticker, "sell", v);
+                        }}
+                      >
+                        Check
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </details>
+
+      {err && <p className="bad">{err}</p>}
+      {busy && !base && !err && <p className="dim">Loading…</p>}
+
+      {base && (
+        <>
+          <h2>Checks · {ran.current?.side === "buy" ? "Buy" : "Sell"} {base.ticker}</h2>
+          <p className="sub">{base.attention} of {base.checks.length} checks need attention · Updated {new Date(base.asOf * 1000).toISOString().slice(11, 16)} UTC</p>
+          <ul className="checks">
+            {base.checks.map((c) => (
+              <li key={c.key}>
+                <span className={`lvl ${levelClass[c.level]}`}>{c.level}</span>
+                <span className="name">{c.name}</span>
+                <span className="dim">{c.reason}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="notes">
+            Thresholds. Market hours: open = OK, pre-market / after hours = Caution, closed = Warning.
+            Liquidity of the main pool: ${THRESHOLDS.liquidityOk.toLocaleString("en-US")} or more = OK, ${THRESHOLDS.liquidityCaution.toLocaleString("en-US")} or more = Caution, under that = Warning.
+            Price freshness: last trade within 5 minutes = OK, within 1 hour = Caution, over 1 hour = Warning.
+            Next multiplier: none = OK, activates within 24 hours = Caution, within 15 minutes before or after its activation time = Warning (xStocks&apos; documentation advises pausing around an activation but does not give a length; 15 minutes is TruePeg&apos;s choice).
+            Flow through this token (turnover vs liquidity): under 1× = OK, 1× or more = Caution, 10× or more = Warning; no flow data counts as OK.
+          </p>
+
+          <h2>Cost at this size</h2>
+          {mine?.state === "ok" && mine.quote ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Size</th>
+                    <th>{mine.quote.side === "sell" ? "You receive" : "You pay"}</th>
+                    {mine.quote.side === "buy" && <th>You receive</th>}
+                    <th>Price per share</th>
+                    <th>Reference price</th>
+                    <th><Term t="Cost vs reference price" /></th>
+                    <th><Term t="Premium / Discount" /></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>{usd(mine.quote.usd, 0)}</td>
+                    <td>{usd(mine.quote.usdc)}</td>
+                    {mine.quote.side === "buy" && <td>{mine.quote.shares.toFixed(4)} sh</td>}
+                    <td>{usd(mine.quote.pricePerShare)}</td>
+                    <td>{usd(base.referencePrice)}</td>
+                    <td>{pct(mine.quote.costBps)} ({usdSigned(mine.quote.costUsd)})</td>
+                    <td><Term t={base.verdict === "In line" ? "In line" : "Premium / Discount"}>{base.verdict}</Term></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ) : mine?.state === "loading" ? (
+            <p className="dim">Getting a Jupiter quote…</p>
+          ) : (
+            <p className="dim">{mine?.state === "none" ? "No route at this size" : "Quote unavailable"}</p>
+          )}
+
+          <h2>Size ladder</h2>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Size</th><th>{ran.current?.side === "buy" ? "You pay" : "You receive"}</th><th>Price per share</th><th><Term t="Cost vs reference price" /></th></tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.usd}>
+                    <td>{usd(r.usd, 0)} {r.label && <span className="dim">· {r.label}</span>}</td>
+                    {r.state === "ok" && r.quote ? (
+                      <>
+                        <td>{usd(r.quote.usdc)}</td>
+                        <td>{usd(r.quote.pricePerShare)}</td>
+                        <td>{pct(r.quote.costBps)} ({usdSigned(r.quote.costUsd)})</td>
+                      </>
+                    ) : (
+                      <td colSpan={3} className="dim">{r.state === "loading" ? "Getting a quote…" : r.state === "none" ? "No route at this size" : "Quote unavailable"}</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {done && (
+            <p>
+              Largest size within {THRESHOLDS.ladderPct.toFixed(2)}%: <strong>{best === null ? "none of the sizes checked" : usd(best, 0)}</strong>
+            </p>
+          )}
+          <p className="notes">
+            &quot;Within {THRESHOLDS.ladderPct.toFixed(2)}%&quot; means the quote is no more than {THRESHOLDS.ladderPct.toFixed(2)}% worse than the reference price (below it when selling, above it when buying).
+            Quotes are one at a time from Jupiter and can take several seconds.
+          </p>
+          <p className="notes">
+            Quotes are reference values and do not guarantee a fill. This is not financial advice. Futures are not the spot fair price of a stock; they are a 24/7 reference.
+          </p>
+        </>
+      )}
+      <Footer />
+    </main>
+  );
+}

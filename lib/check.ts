@@ -1,0 +1,99 @@
+// 取引前の確認のサーバー側。CoinGecko の追加呼び出しはしない（一覧の組・倍率・資金の流れは既存のキャッシュを使う）。
+// Jupiter の見積もりは 1 件ずつ別の呼び出しにする（画面が取れた分から表示するため）。
+import { verdictLabel, type VerdictLabel } from "./band";
+import { buildBoard, mintInfos } from "./board";
+import {
+  attentionCount,
+  flowCheck,
+  freshnessCheck,
+  liquidityCheck,
+  marketCheck,
+  multiplierCheck,
+  type CheckItem,
+} from "./checks";
+import { getFlow } from "./flow";
+import { quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeSell, type SizeQuote } from "./jupiter";
+import type { BoardRow } from "./types";
+
+export type Side = "sell" | "buy";
+export const MAX_USD = 10_000_000;
+
+export function parseSize(sideRaw: string | null, amountRaw: string | null): { side: Side; usd: number } | null {
+  const side = sideRaw === "sell" || sideRaw === "buy" ? sideRaw : null;
+  const usd = Number(amountRaw);
+  if (!side || !Number.isFinite(usd) || usd < 1 || usd > MAX_USD) return null;
+  return { side, usd };
+}
+
+export type CheckBase = {
+  ticker: string;
+  mint: string;
+  asOf: number;
+  stale: boolean;
+  checks: CheckItem[];
+  attention: number;
+  /** 一覧と同じ判定（In line / Premium / Discount / Not comparable） */
+  verdict: VerdictLabel;
+  deviationBps: number | null;
+  referencePrice: number | null;
+  pricePerShare: number | null;
+};
+
+async function findRow(ticker: string): Promise<{ row: BoardRow; asOf: number; stale: boolean } | null> {
+  const board = await buildBoard();
+  const row = board.rows.find((r) => r.ticker.toLowerCase() === ticker.toLowerCase());
+  return row ? { row, asOf: board.asOf, stale: board.stale } : null;
+}
+
+export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<CheckBase | null> {
+  const found = await findRow(ticker);
+  if (!found) return null;
+  const { row } = found;
+  let ratio: number | null = null;
+  try {
+    ratio = (await getFlow()).stocks.find((s) => s.mint === row.mint)?.ratio ?? null;
+  } catch {
+    ratio = null;
+  }
+  const checks = [
+    marketCheck(nowMs),
+    liquidityCheck(row.reserveUsd),
+    freshnessCheck(row.poolLastTrade),
+    multiplierCheck(row.multiplier, Math.floor(nowMs / 1000)),
+    flowCheck(ratio),
+  ];
+  return {
+    ticker: row.ticker,
+    mint: row.mint,
+    asOf: found.asOf,
+    stale: found.stale,
+    checks,
+    attention: attentionCount(checks),
+    verdict: verdictLabel(row.verdict, row.deviationBps),
+    deviationBps: row.deviationBps,
+    referencePrice: row.reference?.price ?? null,
+    pricePerShare: row.perShare,
+  };
+}
+
+export type QuoteOutcome = { ok: true; quote: SizeQuote } | { ok: false; reason: "No route at this size" | "Quote unavailable" };
+
+/** ある額の見積もり 1 件。Sell はトークン → USDC、Buy は USDC → トークン */
+export async function quoteSize(ticker: string, side: Side, usd: number): Promise<QuoteOutcome | null> {
+  const found = await findRow(ticker);
+  if (!found) return null;
+  const { row } = found;
+  const info = (await mintInfos([row.mint])).get(row.mint);
+  const m = info?.multiplier ?? row.multiplier;
+  if (!info || !m || !row.poolPrice) return { ok: false, reason: "Quote unavailable" };
+  const refPrice = row.reference?.price ?? null;
+  if (side === "sell") {
+    const raw = sellAmountRaw(usd, row.poolPrice, info.decimals);
+    const r = await quoteSellRaw(row.mint, raw);
+    if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable" };
+    return { ok: true, quote: summarizeSell(usd, raw, r.out, info.decimals, m, refPrice) };
+  }
+  const r = await quoteBuyRaw(row.mint, Math.round(usd * 1e6));
+  if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable" };
+  return { ok: true, quote: summarizeBuy(usd, r.out, info.decimals, m, refPrice) };
+}

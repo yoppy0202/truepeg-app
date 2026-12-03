@@ -19,7 +19,7 @@ const MAX_QUOTES = 6;
 /** これ未満（USD）の保有は見積もりを取らない */
 const TINY_USD = 5;
 
-export async function getHoldings(address: string): Promise<HoldingsResult> {
+export async function getHoldings(address: string, withQuotes = true): Promise<HoldingsResult> {
   const uni = await loadUniverse();
   const byMint = new Map(uni.entries.map((e) => [e.mint, e]));
   const [accounts, { snap, fresh }, infos] = await Promise.all([
@@ -55,7 +55,7 @@ export async function getHoldings(address: string): Promise<HoldingsResult> {
     const e = byMint.get(r.mint)!;
     const info = infos.get(r.mint);
     const poolPrice = snap.pools[e.poolAddress]?.price ?? null;
-    if (!tiny && quoted < MAX_QUOTES && r.amountRaw > 0n && info?.multiplier && poolPrice) {
+    if (withQuotes && !tiny && quoted < MAX_QUOTES && r.amountRaw > 0n && info?.multiplier && poolPrice) {
       quoted++;
       sell = await estimateSell({
         amountRaw: r.amountRaw,

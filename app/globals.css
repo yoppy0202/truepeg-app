@@ -41,6 +41,21 @@ button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; b
 
 /* mobile: tables scroll sideways, first column stays put */
 .table-wrap { -webkit-overflow-scrolling: touch; }
+.tip { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; cursor: help; }
+dl.glossary { max-width: 80ch; }
+dl.glossary dt { font-weight: 600; margin-top: 14px; }
+dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
+.checks { list-style: none; padding: 0; margin: 8px 0; }
+.checks li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); align-items: baseline; flex-wrap: wrap; }
+.checks .lvl { min-width: 78px; font-weight: 600; }
+.checks .lvl.ok { color: var(--good); }
+.checks .lvl.caution { color: var(--warn); }
+.checks .lvl.warning { color: var(--bad); }
+.checks .name { min-width: 230px; }
+.form { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin: 8px 0; }
+.form label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+select, input[type=number] { padding: 8px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+button.primary { background: var(--fg); color: var(--bg); }
 th.sortable button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 500; cursor: pointer; }
 th.sortable button:hover { color: var(--fg); }
 details.not-listed summary { cursor: pointer; color: var(--muted); }

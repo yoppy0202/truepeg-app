@@ -2,7 +2,9 @@
 
 import { use, useEffect, useState } from "react";
 import { Footer, Nav } from "@/app/nav";
-import { ageLabel, bps, hhmm, lastTradeLabel, usd } from "@/lib/format";
+import { Term } from "@/app/tip";
+import { verdictLabel } from "@/lib/band";
+import { ageLabel, hhmm, lastTradeLabel, pct, pctRange, usd } from "@/lib/format";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
 
@@ -15,7 +17,7 @@ function Quote({ label, q, note, ref0 }: { label: string; q: SellQuote | null; n
           <td>{usd(q.received)}</td>
           <td>{q.shares.toFixed(4)} sh</td>
           <td>{usd(q.receivedPerShare)}</td>
-          <td className={q.diffVsRefBps !== null && q.diffVsRefBps < 0 ? "bad" : ""}>{ref0 ? bps(q.diffVsRefBps) : "—"}</td>
+          <td className={q.diffVsRefBps !== null && q.diffVsRefBps < 0 ? "bad" : ""}>{ref0 ? pct(q.diffVsRefBps) : "—"}</td>
         </>
       ) : (
         <td colSpan={4} className="dim">Quote unavailable{note ? ` (${note})` : ""}</td>
@@ -55,40 +57,39 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
       {d && (
         <>
           <p className="sub" title={d.mint}>
-            mint {d.mint.slice(0, 8)}…{d.mint.slice(-6)} · prices and futures as of {hhmm(d.asOf)} UTC{d.stale && " (refresh failed; last snapshot)"}
+            mint {d.mint.slice(0, 8)}…{d.mint.slice(-6)} · Updated {hhmm(d.asOf)} UTC{d.stale && " (refresh failed; showing the last data)"} · <a href={`/check?token=${encodeURIComponent(d.ticker)}&side=sell&amount=10000`}>Check a trade</a>
           </p>
 
-          <h2>Multiplier</h2>
+          <h2><Term t="Multiplier" /></h2>
           <p>
             Current multiplier <strong>{m ? m.effective.toFixed(5) : "—"}</strong>
             {m?.pending && m.next && (
-              <span className="warn"> · next value {m.next.toFixed(5)}, effective {new Date(m.effectiveAt * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC</span>
+              <span className="warn"> · <Term t="Next multiplier" /> {m.next.toFixed(5)}, effective {new Date(m.effectiveAt * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC</span>
             )}
-            {m && !m.pending && <span className="dim"> · no change scheduled</span>}
+            {m && !m.pending && <span className="dim"> · next multiplier: none</span>}
           </p>
 
-          <h2>Verdict</h2>
+          <h2><Term t="Premium / Discount" /></h2>
           {d.judgement ? (
             <p>
-              <strong>{d.judgement.verdict}</strong>
-              {d.deviationBps !== null && <> · deviation {bps(d.deviationBps)}</>}
+              <strong>{verdictLabel(d.judgement.verdict, d.deviationBps)}</strong>
+              {d.deviationBps !== null && <> · {pct(d.deviationBps)} vs the reference price</>}
               {d.judgement.why && <span className="dim"> · {d.judgement.why}</span>}
               <br />
               <span className="dim">
-                Error band {d.judgement.bandBps === null ? "—" : `±${Math.round(d.judgement.bandBps)} bps`} = max(10, spread across exchanges){" "}
-                {d.judgement.exchangeBps === null ? "—" : Math.round(d.judgement.exchangeBps)} + time gap {d.judgement.timeBps === null ? "unknown" : Math.round(d.judgement.timeBps)} bps.
-                Reference age {ageLabel(ref?.ageSec)} · last trade in the main pool: {lastTradeLabel(d.mainLastTrade as never)}.
+                <Term t="Confidence" /> {pctRange(d.judgement.bandBps)} = max(0.10%, spread across exchanges) {d.judgement.exchangeBps === null ? "—" : pctRange(d.judgement.exchangeBps)} + quote age effect {d.judgement.timeBps === null ? "unknown" : pctRange(d.judgement.timeBps)}.
+                Quote age {ageLabel(ref?.ageSec)} · last trade in the main pool: {lastTradeLabel(d.mainLastTrade as never)}.
               </span>
             </p>
           ) : (
-            <p className="dim">not comparable</p>
+            <p className="dim">Not comparable</p>
           )}
 
           <h2>Pools</h2>
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Pool</th><th>DEX</th><th>Price (raw token)</th><th>Per share</th><th>Reserves</th><th>24h volume</th><th>Trades, last hour</th></tr>
+                <tr><th>Pool</th><th>DEX</th><th>Price (per token)</th><th><Term t="Price per share" /></th><th><Term t="Liquidity" /></th><th>24h volume</th><th><Term t="Txn (1h)" /></th></tr>
               </thead>
               <tbody>
                 {d.pools.map((p) => (
@@ -107,17 +108,17 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
           </div>
           <p className="notes">
             {d.poolSpread
-              ? `Spread between pools (${d.poolSpread.n} pools with $10k+ reserves and a trade in the last hour, per share): max − min = ${usd(d.poolSpread.usd)} (${bps(d.poolSpread.bps)})`
-              : "Spread between pools: no comparable pools (needs 2 or more pools with $10k+ reserves and a trade in the last hour)"}
-            . Greyed rows are excluded: under $10k of reserves, or no trade in the last hour (idle). Up to 20 pools, largest reserves first.
+              ? `Price spread across pools (${d.poolSpread.n} active pools with $10k+ liquidity, per share): highest − lowest = ${usd(d.poolSpread.usd)} (${pct(d.poolSpread.bps)})`
+              : "Price spread across pools: no comparable pools (needs 2 or more pools with $10k+ liquidity and a trade in the last hour)"}
+            . Greyed rows are excluded: under $10k of liquidity, or no trade in the last hour. Up to 20 pools, largest liquidity first.
           </p>
 
-          <h2>Futures used as the reference</h2>
+          <h2>Reference price sources</h2>
           {ref ? (
             <>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Market</th><th>Price</th><th>24h volume</th><th>Since last trade</th></tr></thead>
+                  <thead><tr><th>Market</th><th>Price</th><th>24h volume</th><th><Term t="Quote age" /></th></tr></thead>
                   <tbody>
                     {ref.components.map((c) => (
                       <tr key={c.market}><td>{c.market}</td><td>{usd(c.price)}</td><td>{usd(c.volume24h, 0)}</td><td>{c.ageSec}s</td></tr>
@@ -126,8 +127,8 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
                 </table>
               </div>
               <p className="notes">
-                Median {usd(ref.price)} · min {usd(ref.min)} · max {usd(ref.max)} · spread across exchanges ±{Math.round(ref.bandBps)} bps ·{" "}
-                <strong>reference age {ageLabel(ref.ageSec)}</strong> (median of the five). CoinGecko republishes each futures row about every 10 minutes, so the reference lags the live pool price.
+                Median {usd(ref.price)} · min {usd(ref.min)} · max {usd(ref.max)} · spread across exchanges {pctRange(ref.bandBps)} ·{" "}
+                <strong>quote age {ageLabel(ref.ageSec)}</strong> (median of the five). CoinGecko republishes each futures row about every 10 minutes, so the reference lags the live pool price.
                 Top 5 by volume of {ref.nFresh} perpetual markets that traded in the last 15 minutes.
               </p>
             </>
@@ -135,17 +136,17 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             <p className="dim">No reference (no perpetual market traded in the last 15 minutes)</p>
           )}
 
-          <h2>Selling into the pools (Jupiter quote → USDC)</h2>
+          <h2>Sell quote (via Jupiter)</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Size</th><th>You receive</th><th>Shares</th><th>Per share</th><th>vs reference</th></tr></thead>
+              <thead><tr><th>Size</th><th>You receive</th><th>Shares</th><th><Term t="Price per share" /></th><th><Term t="Cost vs reference price" /></th></tr></thead>
               <tbody>
                 <Quote label="$1,000" q={d.quotes.sell1k} note={d.quotes.notes.sell1k} ref0={ref?.price ?? null} />
                 <Quote label="$10,000" q={d.quotes.sell10k} note={d.quotes.notes.sell10k} ref0={ref?.price ?? null} />
               </tbody>
             </table>
           </div>
-          <p className="notes">A quote is a reference value at the moment of the request, not a guaranteed fill. Not trading advice.</p>
+          <p className="notes">A quote is a reference value at the moment of the request, not a guaranteed fill. Not financial advice. For another size or a buy quote, use Check a trade.</p>
         </>
       )}
       <Footer />

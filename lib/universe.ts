@@ -191,11 +191,15 @@ export async function loadUniverse(): Promise<UniverseResult> {
   }
 
   const ledgerMints = new Set(ledger.map((t) => t.mint));
-  const candidates = ledger.filter((t) => (topReserve.get(t.mint) ?? 0) >= MIN_RESERVE_USD);
+  // 最大プールが USD 建てとは限らない（SPYx など）ので、プールが 1 つでもある mint は全プールを見て、USD 建ての最大が $10k 以上かを決める
+  const candidates = ledger.filter((t) => topReserve.get(t.mint) != null);
+  const usdMax = new Map<string, number>();
   const picked = await pool(candidates, async (t) => {
     const r = await cgGet<{ data?: SearchPool[] }>(`/onchain/networks/solana/tokens/${t.mint}/pools`, { page: 1 }, SIX_HOURS);
     stale = stale || r.stale;
-    return pickPool(mintPoolCandidates(t.mint, r.data.data ?? []), ledgerMints);
+    const cands = mintPoolCandidates(t.mint, r.data.data ?? []);
+    usdMax.set(t.mint, Math.max(0, ...cands.filter((c) => USD_QUOTES.has(c.quote)).map((c) => c.reserve)));
+    return pickPool(cands, ledgerMints);
   });
 
   const entries: (UniverseEntry & { reserve: number })[] = [];
@@ -204,12 +208,12 @@ export async function loadUniverse(): Promise<UniverseResult> {
     const p = pickedBy.get(t.mint);
     if (p) {
       entries.push({ ticker: t.ticker, symbol: t.symbol, rwaId: t.rwaId, mint: t.mint, poolAddress: p.address, poolName: p.name, reserve: p.reserve });
-    } else if (!topReserve.has(t.mint) || topReserve.get(t.mint) === null) {
+    } else if (!usdMax.has(t.mint)) {
       skipped.push({ ticker: t.ticker, reason: "no pool found on CoinGecko" });
-    } else if ((topReserve.get(t.mint) ?? 0) < MIN_RESERVE_USD) {
-      skipped.push({ ticker: t.ticker, reason: "largest pool has under $10k reserves" });
+    } else if ((usdMax.get(t.mint) ?? 0) === 0) {
+      skipped.push({ ticker: t.ticker, reason: "no USD pool" });
     } else {
-      skipped.push({ ticker: t.ticker, reason: "no USD pool with $10k+ reserves for this mint" });
+      skipped.push({ ticker: t.ticker, reason: "largest USD pool has under $10k liquidity" });
     }
   }
   entries.sort((a, b) => b.reserve - a.reserve);
