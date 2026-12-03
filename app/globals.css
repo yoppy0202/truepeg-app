@@ -38,3 +38,19 @@ a { color: inherit; }
 input[type=text] { width: min(560px, 100%); padding: 8px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
 button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+
+/* mobile: tables scroll sideways, first column stays put */
+.table-wrap { -webkit-overflow-scrolling: touch; }
+th:first-child, td:first-child { position: sticky; left: 0; background: var(--bg); z-index: 1; box-shadow: 1px 0 0 var(--line); }
+td.wrap { white-space: normal; min-width: 260px; text-align: left; }
+.intro p { margin: 0 0 8px; max-width: 80ch; }
+.chart-scroll { overflow-x: auto; }
+.chart-scroll svg { min-width: 640px; }
+.nav { flex-wrap: wrap; }
+.meta span { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  main { padding: 16px 12px 40px; }
+  h1 { font-size: 20px; }
+  th, td { padding: 8px 8px; }
+  input[type=text] { font-size: 16px; }
+}

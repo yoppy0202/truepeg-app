@@ -95,13 +95,13 @@ export class SnapshotStore {
       return { snap, fresh: true, reason: null };
     } catch (e) {
       if (!this.last) throw e;
-      const reason = e instanceof BudgetExceeded ? "CoinGecko の 1 日の呼び出し上限に達した" : "CoinGecko の取得に失敗した";
+      const reason = e instanceof BudgetExceeded ? "CoinGecko daily call limit reached" : "CoinGecko request failed";
       return { snap: this.last.snap, fresh: false, reason };
     }
   }
 }
 
-/** 「◯時◯分時点」（UTC） */
+/** "as of HH:MM UTC" */
 export function asOfLabel(asOfSec: number): string {
-  return `${new Date(asOfSec * 1000).toISOString().slice(11, 16)} UTC 時点`;
+  return `as of ${new Date(asOfSec * 1000).toISOString().slice(11, 16)} UTC`;
 }

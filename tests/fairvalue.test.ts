@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviationBps, marketState, perShare, qualityFlags, withinBand } from "@/lib/fairvalue";
+import { CALENDAR_VERIFIED_THROUGH, US_HOLIDAYS, deviationBps, marketState, perShare, qualityFlags, withinBand } from "@/lib/fairvalue";
 import { effectiveMultiplier } from "@/lib/solana";
 import type { Reference } from "@/lib/types";
 import { NFLX, STRC } from "./fixtures";
@@ -83,5 +83,39 @@ describe("薄い・古いの印", () => {
     expect(qualityFlags(1e6, 0).old).toBe(true);
     expect(qualityFlags(1e6, 1).old).toBe(false);
     expect(qualityFlags(1e6, null).old).toBe(false);
+  });
+});
+
+describe("休場日・短縮日（NYSE 公式 hours-calendars、2026-12〜2027-12）", () => {
+  const closedDays = [
+    "2026-12-25", "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+    "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+  ];
+  it("公式の休場日 11 日は、取引時間の最中でも休場", () => {
+    expect(US_HOLIDAYS.size).toBe(11);
+    for (const d of closedDays) {
+      const [y, m, day] = d.split("-").map(Number);
+      expect(marketState(Date.UTC(y, m - 1, day, 16, 0)), d).toBe("closed"); // 11:00 ET 前後
+      expect(marketState(Date.UTC(y, m - 1, day, 22, 0)), d).toBe("closed"); // 時間外の時刻でも休場
+    }
+  });
+  it("休場日の前後の平日は通常どおり（2027-02-12 金・2027-02-16 火）", () => {
+    expect(marketState(Date.UTC(2027, 1, 12, 16, 0))).toBe("regular");
+    expect(marketState(Date.UTC(2027, 1, 16, 16, 0))).toBe("regular");
+  });
+  it("短縮日 3 日は 13:00 ET（18:00Z）で取引時間が終わり、17:00 ET（22:00Z）まで時間外", () => {
+    for (const [y, m, d] of [[2026, 11, 27], [2026, 12, 24], [2027, 11, 26]]) {
+      expect(marketState(Date.UTC(y, m - 1, d, 17, 59)), String([y, m, d])).toBe("regular");
+      expect(marketState(Date.UTC(y, m - 1, d, 18, 0))).toBe("extended");
+      expect(marketState(Date.UTC(y, m - 1, d, 21, 59))).toBe("extended");
+      expect(marketState(Date.UTC(y, m - 1, d, 22, 0))).toBe("closed");
+    }
+  });
+  it("通常日は 16:00 ET の後も 20:00 ET まで時間外（2026-12-23 水）", () => {
+    expect(marketState(Date.UTC(2026, 11, 23, 22, 0))).toBe("extended"); // 17:00 ET
+    expect(marketState(Date.UTC(2026, 11, 24, 1, 0))).toBe("closed"); // 20:00 ET
+  });
+  it("確認済みの期間の終わり", () => {
+    expect(CALENDAR_VERIFIED_THROUGH).toBe("2027-12-31");
   });
 });

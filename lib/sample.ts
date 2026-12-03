@@ -5,5 +5,5 @@
  */
 export const SAMPLE_ADDRESS = {
   address: "DU9dgBU6Yh2JjsYcjtRY21G14dhQxn6Xm5PT949Sa4tA",
-  label: "Raydium CLMM の STRCx / USDC プール（プロトコルの保管口座。個人のウォレットではない）",
+  label: "the Raydium CLMM STRCx / USDC pool account (a protocol-owned account, not a personal wallet)",
 };

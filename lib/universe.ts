@@ -98,7 +98,7 @@ export async function loadUniverse(): Promise<UniverseResult> {
   for (const [ticker, symbol] of Object.entries(TICKERS)) {
     const rwaId = sym2id.get(symbol);
     if (!rwaId) {
-      skipped.push({ ticker, reason: "RWA 台帳に無い" });
+      skipped.push({ ticker, reason: "not in the CoinGecko RWA ledger" });
       continue;
     }
     const [detail, search] = await Promise.all([
@@ -112,7 +112,7 @@ export async function loadUniverse(): Promise<UniverseResult> {
     stale = stale || detail.stale || search.stale;
     const pool = pickPool(poolCandidates(ticker, search.data?.data ?? []), collectLedgerMints(detail.data));
     if (!pool || !pool.mint) {
-      skipped.push({ ticker, reason: "本物の mint の USD 建てプール（残高 $10k 以上）が無い" });
+      skipped.push({ ticker, reason: "no USD pool with $10k+ reserves for a genuine mint" });
       continue;
     }
     entries.push({ ticker, symbol, rwaId, mint: pool.mint, poolAddress: pool.address, poolName: pool.name });

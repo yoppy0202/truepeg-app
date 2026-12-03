@@ -52,10 +52,10 @@ describe("上限超過・失敗時の返し方", () => {
     const first = await store.get(1_796_000_000_000);
     const second = await store.get(1_796_000_000_000 + 300_000);
     expect(second.fresh).toBe(false);
-    expect(second.reason).toContain("上限");
+    expect(second.reason).toContain("limit");
     expect(second.snap).toBe(first.snap); // 作り直さず、前回の組そのもの
     expect(second.snap.pools.P.price).toBe(123.45);
-    expect(asOfLabel(second.snap.asOf)).toMatch(/^\d\d:\d\d UTC 時点$/);
+    expect(asOfLabel(second.snap.asOf)).toMatch(/^as of \d\d:\d\d UTC$/);
   });
 
   it("通信エラーでも同じ。最初の 1 回目の失敗だけは例外（返せる組が無い）", async () => {
@@ -72,11 +72,11 @@ describe("上限超過・失敗時の返し方", () => {
     await store.get(0);
     const r = await store.get(1_000_000);
     expect(r.fresh).toBe(false);
-    expect(r.reason).toContain("失敗");
+    expect(r.reason).toContain("failed");
   });
 
   it("asOfLabel: UTC の時分", () => {
-    expect(asOfLabel(Date.UTC(2026, 11, 3, 6, 8, 37) / 1000)).toBe("06:08 UTC 時点");
+    expect(asOfLabel(Date.UTC(2026, 11, 3, 6, 8, 37) / 1000)).toBe("as of 06:08 UTC");
   });
 });
 

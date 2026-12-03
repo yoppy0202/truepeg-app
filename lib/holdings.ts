@@ -3,6 +3,7 @@
 // 倍率の二重適用に注意（2026-12-03 実測、GOTCHAS 参照）:
 //   RPC の jsonParsed が返す tokenAmount.uiAmount は、すでに倍率込み（= amount ÷ 10^decimals × 有効な倍率）。
 //   uiAmount にもう一度倍率を掛けると二重になる。ここでは生の amount から自分で倍率を掛け、uiAmount は使わない。
+import type { SellEstimate } from "./sellEstimate";
 import { rpc } from "./solana";
 import type { Multiplier, Reference } from "./types";
 
@@ -58,10 +59,8 @@ export type Holding = {
   valuePool: number | null;
   /** 参照価格での評価額 = 株数 × 参照 */
   valueRef: number | null;
-  /** 全量を売った場合の見積もり（USDC）。取れなければ null */
-  sellQuote: number | null;
-  /** 見積もりが取れなかった理由（取れたら null） */
-  sellNote: string | null;
+  /** 売り見積もり（全量、または取れた最大の段）。少額で取らなかったときは null */
+  sell: SellEstimate | null;
   /** 全量が小さすぎて見積もりを取らなかった */
   tiny: boolean;
 };
@@ -74,7 +73,7 @@ export function computeHolding(a: {
   multiplier: Multiplier | null;
   poolPrice: number | null;
   reference: Reference | null;
-}): Omit<Holding, "sellQuote" | "sellNote" | "tiny"> {
+}): Omit<Holding, "sell" | "tiny"> {
   const rawQty = Number(a.amountRaw) / 10 ** a.decimals;
   const shares = a.multiplier ? sharesFromAmount(a.amountRaw.toString(), a.decimals, a.multiplier) : null;
   const ps = a.multiplier && a.poolPrice ? a.poolPrice / a.multiplier.effective : null;

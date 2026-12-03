@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { introExample, pickExample } from "@/lib/intro";
+import { effectiveMultiplier } from "@/lib/solana";
+import type { BoardRow, Reference } from "@/lib/types";
+
+const ref = (price: number, bandBps = 37): Reference => ({ price, min: price, max: price, bandBps, markets: [], components: [], nFresh: 5 });
+
+function row(ticker: string, poolPrice: number | null, mult: number, refPrice: number | null): BoardRow {
+  const m = effectiveMultiplier(mult, null, 0, 0);
+  const r = refPrice === null ? null : ref(refPrice);
+  const ps = poolPrice === null ? null : poolPrice / mult;
+  const dev = ps !== null && r ? (ps / r.price - 1) * 1e4 : null;
+  return {
+    ticker, mint: ticker, poolAddress: "p", poolName: `${ticker} / USDC`, poolPrice, reserveUsd: 2e5, multiplier: m,
+    perShare: ps, reference: r, deviationBps: dev, rawDeviationBps: poolPrice !== null && r ? (poolPrice / r.price - 1) * 1e4 : null,
+    withinBand: dev === null || !r ? null : Math.abs(dev) <= r.bandBps, secondsToChange: null,
+    thinPool: false, thin: false, old: false, tradesH1: 10,
+  };
+}
+
+describe("一覧の先頭の説明（実測の 1 例）", () => {
+  it("STRCx の値から文を作る（固定の文言ではない）", () => {
+    const s = introExample([row("NVDAx", 152, 1.00282, 151.5), row("STRCx", 109.483, 1.10916, 98.69)])!;
+    expect(s).toContain("STRCx");
+    expect(s).toContain("$109.48");
+    expect(s).toContain("$98.69");
+    expect(s).toContain("+1,094 bps");
+    expect(s).toContain("1.10916");
+    expect(s).toContain("+2 bps");
+    expect(s).toContain("inside the ±37 bps error band");
+  });
+
+  it("値が変われば文も変わる", () => {
+    const a = introExample([row("STRCx", 109.483, 1.10916, 98.69)]);
+    const b = introExample([row("STRCx", 108.0, 1.10961, 97.0)]);
+    expect(a).not.toBe(b);
+  });
+
+  it("STRCx が使えないときは、補正の効きが最も大きい銘柄", () => {
+    const rows = [row("STRCx", null, 1.1, 98), row("NFLXx", 593.9, 10, 60.13), row("NVDAx", 152, 1.00282, 151.5)];
+    expect(pickExample(rows)?.ticker).toBe("NFLXx");
+  });
+
+  it("使える銘柄が無ければ null（値を作らない）", () => {
+    expect(introExample([row("STRCx", 100, 1.1, null)])).toBeNull();
+    expect(introExample([])).toBeNull();
+  });
+});

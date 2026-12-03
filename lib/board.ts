@@ -47,7 +47,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
   for (const s of uni.skipped) warnings.push(`${s.ticker}: ${s.reason}`);
 
   const { snap, fresh, reason } = await snapshotStore().get(now);
-  if (!fresh) warnings.push(`${reason}ため、${asOfLabel(snap.asOf)}の組を表示している`);
+  if (!fresh) warnings.push(`${reason}; showing the last snapshot ${asOfLabel(snap.asOf)}`);
 
   let infos = new Map<string, MintInfo | null>();
   try {
