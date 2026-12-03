@@ -45,7 +45,12 @@ export type BoardRow = {
   poolName: string;
   /** プール価格（生のトークン 1 枚、USD） */
   poolPrice: number | null;
+  /** 表示する流動性（USD）。チェーン上で確かめられたらその値、読めなければ CoinGecko の表示値 */
   reserveUsd: number | null;
+  /** CoinGecko の表示値（ツールチップ用） */
+  cgReserveUsd: number | null;
+  /** onchain = チェーン上で確かめた / empty = 表示値の 10% 未満（Empty pool）/ unverified = 読めなかった（表示値のまま） */
+  liquidityState: "onchain" | "empty" | "unverified";
   multiplier: Multiplier | null;
   /** 1 株あたり = プール価格 ÷ 有効な倍率 */
   perShare: number | null;

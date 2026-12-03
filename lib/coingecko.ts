@@ -3,7 +3,8 @@
 // - 429 は Retry-After（無ければ 5 秒）待って再試行
 // - 1 日の呼び出し上限（既定 3,000、UTC 日付で数える）。超えたら呼ばずに古いキャッシュを返す
 
-const BASE = "https://pro-api.coingecko.com/api/v3";
+// COINGECKO_BASE_URL は、落ちているときの画面を確かめるためだけの上書き（通常は使わない）
+const BASE = process.env.COINGECKO_BASE_URL?.trim() || "https://pro-api.coingecko.com/api/v3";
 
 type Entry = { at: number; value: unknown };
 type State = {

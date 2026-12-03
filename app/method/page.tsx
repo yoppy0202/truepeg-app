@@ -1,9 +1,11 @@
 import { Footer, Nav } from "@/app/nav";
-import { UNRELIABLE_GAP } from "@/lib/band";
+import { UNRELIABLE_GAP } from "@/lib/params";
 import { THRESHOLDS } from "@/lib/checks";
+import { pctAbs } from "@/lib/format";
+import { EMPTY_RATIO, MIN_BAND_BPS, MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD } from "@/lib/params";
 import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
 
-export const metadata = { title: "How it works — TruePeg" };
+export const metadata = { title: "How it works", description: "How TruePeg computes the reference price, the confidence range, the verdicts and the five pre-trade checks, with every threshold." };
 
 const k = (n: number) => `$${n.toLocaleString("en-US")}`;
 
@@ -16,10 +18,13 @@ export default function Method() {
 
       <h2>Which tokens</h2>
       <p>
-        Tokens come from CoinGecko&apos;s RWA list (issuer xStocks, Solana mint starting with Xs). A token is shown when it has a USD-quoted pool with $10k or more in liquidity. Look-alike tokens are never used.
+        Tokens come from CoinGecko&apos;s RWA list (issuer xStocks, Solana mint starting with Xs). A token is shown when it has a USD-quoted pool with {k(MIN_RESERVE_USD)} or more in liquidity. Look-alike tokens are never used.
       </p>
       <p>
-        <strong>Which pool.</strong> TruePeg picks the USD pool with the most liquidity <em>among the pools that traded in the last hour</em>. If no pool traded in the last hour, it falls back to the pool with the most liquidity and the row reads Stale price. CoinGecko&apos;s liquidity figure can be wrong for an empty pool (a pool shown with $157k that held about $0.06 onchain), which is why a recent trade is required first.
+        <strong>Which pool.</strong> TruePeg picks the USD pool with the most liquidity <em>among the pools that traded in the last hour</em>. If no pool traded in the last hour, it falls back to the pool with the most liquidity and the row reads Stale price.
+      </p>
+      <p>
+        <strong>Liquidity, checked onchain.</strong> Liquidity figures can lag for empty concentrated-liquidity pools. TruePeg reads the pool&apos;s token accounts onchain (Token and Token-2022, through Solana RPC, cached for 10 minutes) and values them as the xStock amount × the pool price plus the other side (stablecoins at $1). A verified figure is marked <code>onchain</code>, and the displayed figure stays in the tooltip. If the onchain value is under {Math.round(EMPTY_RATIO * 100)}% of the displayed figure, the pool is marked <code>Empty pool</code> and the row is Not comparable. If the accounts cannot be read, the figure stays as displayed and is marked <code>unverified</code>; nothing is estimated.
       </p>
 
       <h2>Price per share</h2>
@@ -27,22 +32,22 @@ export default function Method() {
 
       <h2>Reference price ± confidence</h2>
       <p>
-        The reference price is the median of the five most-traded perpetual futures that traded in the last 15 minutes. CoinGecko republishes each futures row about every 10 minutes, so the reference is up to about 10 minutes old (quote age = median seconds since those markets last traded).
+        The reference price is the median of the {REF_TOP_N} most-traded perpetual futures that traded in the last {REF_FRESH_MIN} minutes. CoinGecko republishes each futures row about every 10 minutes, so the reference is up to about 10 minutes old (quote age = median seconds since those markets last traded).
       </p>
       <p>
-        Confidence = max(0.10%, spread across those five markets) + the pool&apos;s own price move over the quote age (5, 15 or 30 minutes), plus the same for the pool&apos;s last trade if it was not within 5 minutes.
+        Confidence = max({pctAbs(MIN_BAND_BPS)}, spread across those {REF_TOP_N} markets) + the pool&apos;s own price move over the quote age (5, 15 or 30 minutes), plus the same for the pool&apos;s last trade if it was not within 5 minutes.
       </p>
 
       <h2>Verdicts</h2>
       <ul>
         <li><strong>In line</strong>: the gap is smaller than the confidence range, so it may not be real.</li>
         <li><strong>Premium / Discount</strong>: the gap is outside the confidence range (above / below the reference price).</li>
-        <li><strong>Not comparable</strong>: no reference, quote age effect unknown, low liquidity (under $50k) or stale price (no trade in the last hour). Nothing is estimated for these, and their Premium / Discount and Without multiplier values are not shown.</li>
+        <li><strong>Not comparable</strong>: no reference, quote age effect unknown, low liquidity (under {k(THIN_RESERVE_USD)}), an empty pool or stale price (no trade in the last hour). Nothing is estimated for these, and their Premium / Discount and Without multiplier values are not shown.</li>
       </ul>
       <p>
         <strong>Unreliable pool price</strong>: shown when the pool&apos;s price per share is {Math.round(UNRELIABLE_GAP * 100)}% or more away from the reference price. The pool is probably empty or stale; its price is shown in a lighter colour.
       </p>
-      <p>Futures are not the spot fair price of a stock: a perpetual future carries its own basis, funding and venue differences, and venues commonly differ by 0.15–0.20%.</p>
+      <p>Futures on different venues differ by up to about 0.2%, and futures are not the spot price. That is why the confidence range never goes below {pctAbs(MIN_BAND_BPS)}.</p>
 
       <h2>Check a trade: the five checks</h2>
       <ul>

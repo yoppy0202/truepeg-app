@@ -5,6 +5,7 @@ import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
+import { classifyLiquidity, getPoolBalances, valueOnchain, type TokenBalance } from "./onchain";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import type { Board, BoardRow, UniverseEntry } from "./types";
 
@@ -53,20 +54,32 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
   try {
     infos = await mintInfos(uni.entries.map((e) => e.mint), nowSec);
   } catch (e) {
-    warnings.push(`Solana RPC: ${(e as Error).message}`);
+    warnings.push(`Solana RPC is unreachable (${(e as Error).message}): multipliers are unavailable, so per-share prices and verdicts cannot be shown`);
+  }
+
+  // チェーン上の残高（10 分キャッシュ）。RPC が落ちていても一覧は出す（unverified = 表示値のまま）
+  let balances = new Map<string, TokenBalance[] | null>();
+  try {
+    balances = await getPoolBalances(uni.entries.map((e) => e.poolAddress), now);
+  } catch (e) {
+    warnings.push(`Solana RPC is unreachable (${(e as Error).message}): liquidity is shown as displayed and marked unverified`);
   }
 
   const rows: BoardRow[] = uni.entries.map((e) => {
     const p = snap.pools[e.poolAddress];
-    const reserve = p?.reserve ?? null;
-    const unused = reserve !== null && reserve < MIN_RESERVE_USD;
+    const cgReserve = p?.reserve ?? null;
+    const bal = balances.get(e.poolAddress) ?? null;
+    const onchain = bal ? valueOnchain(bal, e.mint, p?.price ?? null) : null;
+    const liq = classifyLiquidity(cgReserve, onchain ? onchain.usd : null);
+    const reserve = liq.usd;
+    const unused = cgReserve !== null && cgReserve < MIN_RESERVE_USD;
     const poolPrice = unused ? null : (p?.price ?? null);
     const m = infos.get(e.mint)?.multiplier ?? null;
     const ref = snap.refs[e.rwaId] ?? null;
     const ps = perShare(poolPrice, m);
     const dev = deviationBps(ps, ref);
     const flags = qualityFlags(reserve, p?.tradesH1 ?? null);
-    const j = judge({ deviationBps: dev, reference: ref, changes: p?.changes ?? null, lastTrade: p?.lastTrade ?? null, thin: flags.thin, old: flags.old });
+    const j = judge({ deviationBps: dev, reference: ref, changes: p?.changes ?? null, lastTrade: p?.lastTrade ?? null, thin: flags.thin, old: flags.old, empty: liq.state === "empty" });
     return {
       ticker: e.ticker,
       mint: e.mint,
@@ -74,6 +87,8 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
       poolName: e.poolName,
       poolPrice,
       reserveUsd: reserve,
+      cgReserveUsd: cgReserve,
+      liquidityState: liq.state,
       multiplier: m,
       perShare: ps,
       reference: ref,

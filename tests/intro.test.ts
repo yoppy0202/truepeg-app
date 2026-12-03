@@ -11,7 +11,7 @@ function row(ticker: string, poolPrice: number | null, mult: number, refPrice: n
   const ps = poolPrice === null ? null : poolPrice / mult;
   const dev = ps !== null && r ? (ps / r.price - 1) * 1e4 : null;
   return {
-    ticker, mint: ticker, poolAddress: "p", poolName: `${ticker} / USDC`, poolPrice, reserveUsd: 2e5, multiplier: m,
+    ticker, mint: ticker, poolAddress: "p", poolName: `${ticker} / USDC`, poolPrice, reserveUsd: 2e5, cgReserveUsd: 2e5, liquidityState: "onchain", multiplier: m,
     perShare: ps, reference: r, deviationBps: dev, rawDeviationBps: poolPrice !== null && r ? (poolPrice / r.price - 1) * 1e4 : null,
     verdict: dev === null || !r ? "not comparable" : Math.abs(dev) <= r.bandBps ? "in band" : "outside band", why: null,
     bandBps: r ? r.bandBps : null, exchangeBps: r ? r.bandBps : null, timeBps: r ? 0 : null, refAgeSec: r ? 300 : null, poolLastTrade: "5m", secondsToChange: null,

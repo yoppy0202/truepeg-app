@@ -24,9 +24,11 @@ function median(xs: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-export const MIN_BAND_BPS = 10;
-const FRESH_SEC = 15 * 60;
-const TOP_N = 5;
+import { MIN_BAND_BPS, REF_FRESH_MIN, REF_TOP_N } from "./params";
+
+export { MIN_BAND_BPS };
+const FRESH_SEC = REF_FRESH_MIN * 60;
+const TOP_N = REF_TOP_N;
 const PER_PAGE = 250;
 const MAX_PAGES = 14;
 

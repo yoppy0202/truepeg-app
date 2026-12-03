@@ -6,8 +6,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: "TruePeg — corrected fair value for tokenized stocks",
-  description: "Per-share price of Solana tokenized stocks, corrected by the on-chain multiplier and shown with a confidence range.",
+  title: { default: "TruePeg — is this tokenized stock priced right?", template: "%s · TruePeg" },
+  description: "Per-share price of Solana tokenized stocks, corrected by the onchain multiplier and shown with a confidence range. Read-only; no wallet connection.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

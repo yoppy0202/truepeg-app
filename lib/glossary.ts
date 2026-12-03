@@ -9,6 +9,8 @@ export const GLOSSARY = [
   ["Multiplier", "Set onchain by the issuer. It grows with reinvested dividends and changes with stock splits."],
   ["Next multiplier", "A new multiplier already published onchain, with its activation time."],
   ["Liquidity", "USD value of the tokens in the pool."],
+  ["onchain / unverified", "onchain: TruePeg read the pool's token accounts and verified the liquidity figure. unverified: the accounts could not be read, so the displayed figure is shown as is."],
+  ["Empty pool", "The pool's token accounts, read onchain, hold under 10% of the displayed liquidity. Liquidity figures can lag for empty concentrated-liquidity pools; TruePeg reads the pool's token accounts onchain."],
   ["Low liquidity", "Under $50k in the main pool. Prices here move easily and may not be tradable at size."],
   ["Stale price", "No trade in the last hour. The price shown is the last trade, not a live quote."],
   ["Market hours", "US stock market hours. Outside them the stock itself does not trade."],

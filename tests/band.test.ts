@@ -96,7 +96,7 @@ describe("参照の古さ", () => {
 
 describe("プール間の差から止まっているプールを外す", () => {
   const pool = (address: string, perShare: number, reserve: number, tradesH1: number | null): PoolRow => ({
-    address, name: address, dex: null, price: perShare, perShare, reserve, vol24: 1, tradesH1,
+    address, name: address, dex: null, price: perShare, perShare, reserve, cgReserve: reserve, liquidityState: null, vol24: 1, tradesH1,
     counted: reserve >= 10_000 && (tradesH1 ?? 0) > 0, idle: tradesH1 === 0,
   });
 

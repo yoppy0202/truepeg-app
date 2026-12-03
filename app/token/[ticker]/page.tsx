@@ -1,10 +1,12 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { Liq } from "@/app/liq";
 import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { verdictLabel } from "@/lib/band";
-import { ageLabel, hhmm, lastTradeLabel, pct, pctRange, usd } from "@/lib/format";
+import { ageLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
+import { MIN_BAND_BPS } from "@/lib/params";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
 
@@ -77,7 +79,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
               {d.judgement.why && <span className="dim"> · {d.judgement.why}</span>}
               <br />
               <span className="dim">
-                <Term t="Confidence" /> {pctRange(d.judgement.bandBps)} = max(0.10%, spread across exchanges) {d.judgement.exchangeBps === null ? "—" : pctRange(d.judgement.exchangeBps)} + quote age effect {d.judgement.timeBps === null ? "unknown" : pctRange(d.judgement.timeBps)}.
+                <Term t="Confidence" /> {pctRange(d.judgement.bandBps)} = max({pctAbs(MIN_BAND_BPS)}, spread across exchanges) {d.judgement.exchangeBps === null ? "—" : pctRange(d.judgement.exchangeBps)} + quote age effect {d.judgement.timeBps === null ? "unknown" : pctRange(d.judgement.timeBps)}.
                 Quote age {ageLabel(ref?.ageSec)} · last trade in the main pool: {lastTradeLabel(d.mainLastTrade as never)}.
               </span>
             </p>
@@ -98,7 +100,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
                     <td>{p.dex ?? "—"}</td>
                     <td>{usd(p.price)}</td>
                     <td>{usd(p.perShare)}</td>
-                    <td>{usd(p.reserve, 0)}</td>
+                    <td><Liq value={p.reserve} cg={p.cgReserve} state={p.liquidityState} /></td>
                     <td>{usd(p.vol24, 0)}</td>
                     <td>{p.tradesH1 ?? "—"}</td>
                   </tr>

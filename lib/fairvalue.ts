@@ -100,7 +100,8 @@ export function marketInfo(nowMs: number): MarketInfo {
   return { state, label: "Market closed", opensInMin: null };
 }
 
-export const THIN_RESERVE_USD = 50_000;
+import { THIN_RESERVE_USD } from "./params";
+export { THIN_RESERVE_USD };
 
 /** 価格の信頼度の印。印の付いた銘柄は乖離を強調しない */
 export function qualityFlags(reserveUsd: number | null, tradesH1: number | null): { thin: boolean; old: boolean } {

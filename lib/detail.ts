@@ -6,6 +6,7 @@ import { quoteSellRaw, sellAmountRaw, summarizeQuote, type SellQuote } from "./j
 import { mintInfos, snapshotStore } from "./board";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { parsePool } from "./snapshot";
+import { classifyLiquidity, getPoolBalances, valueOnchain, type LiquidityState, type TokenBalance } from "./onchain";
 import type { Multiplier, Reference } from "./types";
 
 export type PoolRow = {
@@ -14,7 +15,12 @@ export type PoolRow = {
   dex: string | null;
   price: number | null;
   perShare: number | null;
+  /** 表示する流動性。チェーン上で確かめられたらその値 */
   reserve: number | null;
+  /** CoinGecko の表示値 */
+  cgReserve: number | null;
+  /** null = 確かめていない（$10k 未満） */
+  liquidityState: LiquidityState | null;
   vol24: number | null;
   tradesH1: number | null;
   /** 価格差の計算に使う = 残高 $10k 以上 かつ 直近 1 時間に約定がある */
@@ -45,7 +51,7 @@ export type TokenDetail = {
 
 type PoolItem = {
   attributes?: Record<string, unknown> & { address?: string; name?: string; pool_created_at?: string };
-  relationships?: { base_token?: { data?: { id?: string } }; dex?: { data?: { id?: string } } };
+  relationships?: { base_token?: { data?: { id?: string } }; quote_token?: { data?: { id?: string } }; dex?: { data?: { id?: string } } };
 };
 
 export function spreadOf(pools: PoolRow[]): TokenDetail["poolSpread"] {
@@ -69,22 +75,41 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   const info = infos.get(entry.mint) ?? null;
   const m = info?.multiplier ?? null;
 
+  // 表示が $10k 以上のプールだけ、チェーン上の残高を確かめる（10 分キャッシュ）
+  const own = (pools.data.data ?? []).filter((d) => d.relationships?.base_token?.data?.id === `solana_${entry.mint}`);
+  const toCheck = own.filter((d) => Number(d.attributes?.reserve_in_usd) >= MIN_RESERVE_USD).map((d) => String(d.attributes?.address ?? ""));
+  let balances = new Map<string, TokenBalance[] | null>();
+  try {
+    balances = await getPoolBalances(toCheck);
+  } catch {
+    balances = new Map();
+  }
+
   const rows: PoolRow[] = [];
-  for (const d of pools.data.data ?? []) {
-    // この銘柄を base に持つプールだけ（株建てのミームなど、quote 側の相手は除く）
-    if (d.relationships?.base_token?.data?.id !== `solana_${entry.mint}`) continue;
+  for (const d of own) {
     const a = d.attributes ?? {};
     const p = parsePool(a as Parameters<typeof parsePool>[0]);
+    const address = String(a.address ?? "");
+    let liq: { state: LiquidityState | null; usd: number | null } = { state: null, usd: p.reserve };
+    if (toCheck.includes(address)) {
+      const bal = balances.get(address) ?? null;
+      const qMint = d.relationships?.quote_token?.data?.id?.replace(/^solana_/, "") ?? null;
+      const qp = Number(a.quote_token_price_usd);
+      const v = bal ? valueOnchain(bal, entry.mint, p.price, { mint: qMint, priceUsd: Number.isFinite(qp) && qp > 0 ? qp : null }) : null;
+      liq = classifyLiquidity(p.reserve, v ? v.usd : null);
+    }
     rows.push({
-      address: String(a.address ?? ""),
+      address,
       name: String(a.name ?? ""),
       dex: d.relationships?.dex?.data?.id ?? null,
       price: p.price,
       perShare: perShare(p.price, m),
-      reserve: p.reserve,
+      reserve: liq.usd,
+      cgReserve: p.reserve,
+      liquidityState: liq.state,
       vol24: p.vol24,
       tradesH1: p.tradesH1,
-      counted: (p.reserve ?? 0) >= MIN_RESERVE_USD && p.price !== null && (p.tradesH1 ?? 0) > 0,
+      counted: (liq.usd ?? 0) >= MIN_RESERVE_USD && p.price !== null && (p.tradesH1 ?? 0) > 0,
       idle: p.tradesH1 === 0,
     });
   }

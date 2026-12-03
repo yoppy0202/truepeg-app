@@ -1,7 +1,7 @@
 import { Footer, Nav } from "@/app/nav";
 import { GLOSSARY } from "@/lib/glossary";
 
-export const metadata = { title: "Glossary — TruePeg" };
+export const metadata = { title: "Glossary", description: "One line for every term used on TruePeg: premium, discount, confidence, multiplier, onchain liquidity and more." };
 
 export default function GlossaryPage() {
   return (

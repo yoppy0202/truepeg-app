@@ -59,7 +59,7 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
   }
   const checks = [
     marketCheck(nowMs),
-    liquidityCheck(row.reserveUsd),
+    liquidityCheck(row.reserveUsd, row.liquidityState),
     freshnessCheck(row.poolLastTrade),
     multiplierCheck(row.multiplier, Math.floor(nowMs / 1000)),
     flowCheck(ratio),

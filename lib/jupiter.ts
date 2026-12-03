@@ -5,7 +5,8 @@ import type { Multiplier } from "./types";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDC_DECIMALS = 6;
-const BASE = "https://api.jup.ag/swap/v2/order";
+// JUPITER_BASE_URL は、落ちているときの画面を確かめるためだけの上書き（通常は使わない）
+const BASE = process.env.JUPITER_BASE_URL?.trim() || "https://api.jup.ag/swap/v2/order";
 const MIN_GAP_MS = 2200;
 const TTL_MS = 60_000;
 

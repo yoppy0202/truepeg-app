@@ -1,24 +1,14 @@
 // 取引前の確認（Checks 5 項目）と Size ladder。事実と数値だけを返す（売れ・買え・待て、とは言わない）。
 import type { TradeBucket } from "./band";
 import { marketInfo } from "./fairvalue";
+import { THRESHOLDS } from "./params";
 import { durationLabel } from "./format";
 import type { Multiplier } from "./types";
 
 export type Level = "OK" | "Caution" | "Warning";
 export type CheckItem = { key: "market" | "liquidity" | "freshness" | "multiplier" | "flow"; name: string; level: Level; reason: string };
 
-/** しきい値（画面の注記にそのまま書く） */
-export const THRESHOLDS = {
-  liquidityOk: 500_000,
-  liquidityCaution: 50_000,
-  /** 有効時刻の前後（秒）。xStocks の公式ドキュメントは「活性化の時刻の前後に、一時的に取引を止める」ことを勧めるが、分数は書いていない。15 分は TruePeg の置き方 */
-  multiplierWindowSec: 15 * 60,
-  multiplierSoonSec: 24 * 3600,
-  turnoverCaution: 1,
-  turnoverWarning: 10,
-  /** Size ladder: 参照価格に対する不利な差がこれ以内の最大の額（%） */
-  ladderPct: 0.3,
-} as const;
+export { THRESHOLDS };
 
 const usdK = (x: number) => (x >= 1e6 ? `$${(x / 1e6).toFixed(2)}M` : `$${Math.round(x).toLocaleString("en-US")}`);
 
@@ -36,11 +26,11 @@ export function marketCheck(nowMs: number): CheckItem {
 }
 
 /** 採用プールの流動性（USD）。境界: 500,000 以上 OK、50,000 以上 Caution、未満 Warning */
-export function liquidityCheck(liquidityUsd: number | null): CheckItem {
+export function liquidityCheck(liquidityUsd: number | null, state: "onchain" | "empty" | "unverified" | null = null): CheckItem {
   const name = "Liquidity (main pool)";
   if (liquidityUsd === null) return { key: "liquidity", name, level: "Warning", reason: "Liquidity unavailable" };
   const l: Level = liquidityUsd >= THRESHOLDS.liquidityOk ? "OK" : liquidityUsd >= THRESHOLDS.liquidityCaution ? "Caution" : "Warning";
-  return { key: "liquidity", name, level: l, reason: `${usdK(liquidityUsd)} in the main pool` };
+  return { key: "liquidity", name, level: l, reason: `${usdK(liquidityUsd)} in the main pool${state === "onchain" ? " (verified onchain)" : state === "empty" ? " (onchain; the displayed figure is much higher)" : state === "unverified" ? " (displayed value; not verified onchain)" : ""}` };
 }
 
 /** 最後の約定。5 分以内 OK、1 時間以内 Caution、1 時間超 Warning */

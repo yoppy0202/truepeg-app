@@ -8,7 +8,8 @@ import type { UniverseEntry } from "./types";
 const ISSUER = "xstocks-ecosystem";
 
 /** 残高がこれ未満のプールは価格の計算に使わない */
-export const MIN_RESERVE_USD = 10_000;
+import { MIN_RESERVE_USD } from "./params";
+export { MIN_RESERVE_USD };
 const USD_QUOTES = new Set(["USDC", "USDT", "USD1"]);
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 

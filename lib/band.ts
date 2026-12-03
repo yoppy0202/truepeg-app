@@ -49,7 +49,7 @@ export type Judgement = {
   verdict: Verdict;
   /** 誤差幅の合計（bps、片側）。計算できないとき null */
   bandBps: number | null;
-  /** 取引所間の差の分（max(10, 市場の min–max)） */
+  /** 取引所間の差の分（max(下限, 市場の min–max)） */
   exchangeBps: number | null;
   /** 時間差の分（参照の古さ + プール側の古さ）。不明なら null */
   timeBps: number | null;
@@ -65,6 +65,8 @@ export type JudgeInput = {
   lastTrade: TradeBucket;
   /** 採用プールの残高が $50k 未満 */
   thin: boolean;
+  /** チェーン上で確かめた評価額が、表示値の 10% 未満（Empty pool）。Stale price より優先して理由に出す */
+  empty?: boolean;
   /** 直近 1 時間の約定が 0 件 */
   old: boolean;
 };
@@ -84,6 +86,7 @@ export function judge(i: JudgeInput): Judgement {
   const refPart = i.changes ? refTimeGapBps(ref.ageSec, i.changes) : null;
   const poolPart = i.changes ? poolTimeGapBps(i.lastTrade, i.changes) : null;
   const timeBps = refPart !== null && poolPart !== null ? refPart + poolPart : null;
+  if (i.empty) return none("empty pool (onchain liquidity is under 10% of the displayed figure)", timeBps);
   if (i.thin) return none("thin pool (reserves under $50k)", timeBps);
   if (i.old) return none("stale pool (no trades in the last hour)", timeBps);
   if (timeBps === null) return none("time gap unknown", null);
@@ -106,7 +109,8 @@ export function verdictLabel(v: Verdict, deviationBps: number | null): VerdictLa
 }
 
 /** 採用プールの 1 株あたりが参照価格とこれ以上（割合）離れているときは、プール価格が当てにならない印を付ける */
-export const UNRELIABLE_GAP = 0.2;
+import { UNRELIABLE_GAP } from "./params";
+export { UNRELIABLE_GAP };
 export function isUnreliable(perShare: number | null, refPrice: number | null): boolean {
   return perShare !== null && refPrice !== null && refPrice > 0 && Math.abs(perShare - refPrice) >= UNRELIABLE_GAP * refPrice;
 }

@@ -42,7 +42,7 @@ describe("採用プールの選び方: 直近 1 時間に約定がある USD プ
 const m1 = effectiveMultiplier(1, null, 0, 0);
 function row(ticker: string, o: Partial<BoardRow> = {}): BoardRow {
   return {
-    ticker, mint: ticker, poolAddress: "p", poolName: `${ticker} / USDC`, poolPrice: 100, reserveUsd: 2e5, multiplier: m1,
+    ticker, mint: ticker, poolAddress: "p", poolName: `${ticker} / USDC`, poolPrice: 100, reserveUsd: 2e5, cgReserveUsd: 2e5, liquidityState: "onchain", multiplier: m1,
     perShare: 100, reference: { price: 100, min: 100, max: 100, bandBps: 30, ageSec: 300, markets: [], components: [], nFresh: 5 },
     deviationBps: 5, rawDeviationBps: 5, verdict: "in band", why: null,
     bandBps: 30, exchangeBps: 30, timeBps: 0, refAgeSec: 300, poolLastTrade: "5m", secondsToChange: null,
