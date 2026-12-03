@@ -17,6 +17,8 @@ export type Reference = {
   /** 誤差幅（bps、片側）。下限 10 */
   bandBps: number;
   markets: string[];
+  /** 参照に使った 5 市場の内訳（最終約定からの秒数つき） */
+  components: { market: string; price: number; volume24h: number; ageSec: number }[];
   /** 直近 15 分に約定のある無期限先物の数 */
   nFresh: number;
 };
@@ -51,8 +53,13 @@ export type BoardRow = {
   withinBand: boolean | null;
   /** 予定されている倍率の変更までの残り秒（予定ありのときだけ） */
   secondsToChange: number | null;
-  /** プール残高が小さく価格に使えない */
+  /** プール残高が $10k 未満で価格に使えない */
   thinPool: boolean;
+  /** 採用プールの残高が $50k 未満（印。乖離を強調しない） */
+  thin: boolean;
+  /** 直近 1 時間の約定が 0 件（印。最後の約定の値が古い） */
+  old: boolean;
+  tradesH1: number | null;
 };
 
 export type Board = {

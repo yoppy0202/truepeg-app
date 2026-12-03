@@ -1,86 +1,71 @@
-// 一覧（Board）の組み立て。キャッシュ: 銘柄の発見 6h、プール価格 60s、先物 60s、倍率 5 分。
-import { BudgetExceeded, callsToday, cgGet, dailyLimit } from "./coingecko";
-import { deviationBps, marketState, perShare, withinBand } from "./fairvalue";
-import { fetchReference } from "./reference";
-import { effectiveMultiplier, fetchMultipliers } from "./solana";
+// 一覧（Board）の組み立て。
+// キャッシュ: 銘柄の発見 6h、倍率（mint の読み取り）5 分、プール価格＋先物の「同時刻の組」120 秒。
+import { callsToday, dailyLimit } from "./coingecko";
+import { deviationBps, marketState, perShare, qualityFlags, withinBand } from "./fairvalue";
+import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
+import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
-import type { Board, BoardRow, Multiplier, Reference } from "./types";
+import type { Board, BoardRow, UniverseEntry } from "./types";
 
-type PoolAttr = {
-  address?: string;
-  base_token_price_usd?: string | number | null;
-  reserve_in_usd?: string | number | null;
+const MINT_TTL = 5 * 60_000;
+
+const g = globalThis as unknown as {
+  __mint?: { at: number; map: Map<string, MintInfo | null> };
+  __snapStore?: SnapshotStore;
+  __entries?: UniverseEntry[];
 };
 
-const g = globalThis as unknown as { __mult?: { at: number; map: Map<string, Multiplier | null> } };
-const MULT_TTL = 5 * 60_000;
-
-async function multipliers(mints: string[]): Promise<Map<string, Multiplier | null>> {
-  const c = g.__mult;
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (c && Date.now() - c.at < MULT_TTL) {
-    // 有効時刻をまたぐ可能性があるので、保存した生の値から有効な倍率だけ計算し直す
-    return new Map([...c.map].map(([k, m]) => [k, m && effectiveMultiplier(m.stored, m.next, m.effectiveAt, nowSec)]));
+/** mint の情報（桁数・倍率）。有効な倍率は取り出すたびに時刻から計算し直す */
+export async function mintInfos(mints: string[], nowSec = Math.floor(Date.now() / 1000)): Promise<Map<string, MintInfo | null>> {
+  const c = g.__mint;
+  if (c && Date.now() - c.at < MINT_TTL && mints.every((m) => c.map.has(m))) {
+    return new Map(
+      [...c.map].map(([k, v]) => [
+        k,
+        v && {
+          ...v,
+          multiplier: v.multiplier && effectiveMultiplier(v.multiplier.stored, v.multiplier.next, v.multiplier.effectiveAt, nowSec),
+        },
+      ]),
+    );
   }
-  const map = await fetchMultipliers(mints, nowSec);
-  g.__mult = { at: Date.now(), map };
+  const map = await fetchMintInfos(mints, nowSec);
+  g.__mint = { at: Date.now(), map };
   return map;
 }
 
-const num = (x: unknown): number | null => {
-  const n = typeof x === "string" || typeof x === "number" ? Number(x) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : null;
-};
+/** 現在の対象銘柄の組。store は 1 つだけ作って使い回す */
+export function snapshotStore(): SnapshotStore {
+  return (g.__snapStore ??= new SnapshotStore((now) => fetchSnapshot(g.__entries ?? [], now)));
+}
 
 export async function buildBoard(now = Date.now()): Promise<Board> {
   const warnings: string[] = [];
   const nowSec = Math.floor(now / 1000);
   const uni = await loadUniverse();
-  let stale = uni.stale;
+  g.__entries = uni.entries;
   for (const s of uni.skipped) warnings.push(`${s.ticker}: ${s.reason}`);
 
-  const addrs = uni.entries.map((e) => e.poolAddress);
-  const pools = new Map<string, PoolAttr>();
-  try {
-    const r = await cgGet<{ data?: { attributes?: PoolAttr }[] }>(
-      `/onchain/networks/solana/pools/multi/${addrs.join(",")}`,
-      {},
-      60_000,
-    );
-    stale = stale || r.stale;
-    for (const d of r.data?.data ?? []) if (d.attributes?.address) pools.set(d.attributes.address, d.attributes);
-  } catch (e) {
-    if (e instanceof BudgetExceeded) warnings.push("CoinGecko の 1 日の呼び出し上限に達したため、プール価格を更新できない");
-    else throw e;
-  }
+  const { snap, fresh, reason } = await snapshotStore().get(now);
+  if (!fresh) warnings.push(`${reason}ため、${asOfLabel(snap.asOf)}の組を表示している`);
 
-  let mults = new Map<string, Multiplier | null>();
+  let infos = new Map<string, MintInfo | null>();
   try {
-    mults = await multipliers(uni.entries.map((e) => e.mint));
+    infos = await mintInfos(uni.entries.map((e) => e.mint), nowSec);
   } catch (e) {
     warnings.push(`Solana RPC: ${(e as Error).message}`);
   }
 
-  const refs = await Promise.all(
-    uni.entries.map(async (e): Promise<Reference | null> => {
-      try {
-        return await fetchReference(e.rwaId, nowSec);
-      } catch (err) {
-        if (!(err instanceof BudgetExceeded)) warnings.push(`${e.ticker}: 先物の取得に失敗`);
-        return null;
-      }
-    }),
-  );
-
-  const rows: BoardRow[] = uni.entries.map((e, i) => {
-    const p = pools.get(e.poolAddress);
-    const reserve = num(p?.reserve_in_usd);
-    const thin = reserve !== null && reserve < MIN_RESERVE_USD;
-    const poolPrice = thin ? null : num(p?.base_token_price_usd);
-    const m = mults.get(e.mint) ?? null;
-    const ref = refs[i];
+  const rows: BoardRow[] = uni.entries.map((e) => {
+    const p = snap.pools[e.poolAddress];
+    const reserve = p?.reserve ?? null;
+    const unused = reserve !== null && reserve < MIN_RESERVE_USD;
+    const poolPrice = unused ? null : (p?.price ?? null);
+    const m = infos.get(e.mint)?.multiplier ?? null;
+    const ref = snap.refs[e.rwaId] ?? null;
     const ps = perShare(poolPrice, m);
     const dev = deviationBps(ps, ref);
+    const flags = qualityFlags(reserve, p?.tradesH1 ?? null);
     return {
       ticker: e.ticker,
       mint: e.mint,
@@ -95,15 +80,18 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
       rawDeviationBps: deviationBps(poolPrice, ref),
       withinBand: withinBand(dev, ref),
       secondsToChange: m?.pending ? m.effectiveAt - nowSec : null,
-      thinPool: thin,
+      thinPool: unused,
+      thin: flags.thin,
+      old: flags.old,
+      tradesH1: p?.tradesH1 ?? null,
     };
   });
 
   return {
-    asOf: nowSec,
+    asOf: snap.asOf,
     marketState: marketState(now),
     rows,
-    stale,
+    stale: !fresh,
     warnings,
     cgCalls: { today: callsToday(), limit: dailyLimit() },
   };

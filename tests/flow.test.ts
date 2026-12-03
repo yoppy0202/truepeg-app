@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { aggregateFlow, parseFlowPools, type FlowPool } from "@/lib/flow";
+
+const NOW = 1_796_300_000;
+const pool = (o: Partial<FlowPool>): FlowPool => ({
+  address: "a", name: "X / BRK.Bx", quoteMint: "BRK", quoteSymbol: "BRK.Bx", dex: "raydium",
+  reserve: 0, vol24: 0, createdAt: NOW - 100_000, ...o,
+});
+
+describe("資金の流れの集計", () => {
+  const tickers = new Map([["BRK", "BRK.Bx"], ["SPY", "SPYx"]]);
+  const own = new Map([["BRK", 54_587]]);
+
+  it("株トークンごとにプール数・残高・出来高を合計し、出来高 ÷ 自身の残高を出す", () => {
+    const { stocks } = aggregateFlow(
+      [pool({ reserve: 124_545, vol24: 8_561_633 }), pool({ reserve: 19_065, vol24: 6_049_555 }), pool({ quoteMint: "SPY", quoteSymbol: "SPYx", reserve: 1_000_000, vol24: 100 })],
+      tickers, own, NOW,
+    );
+    const brk = stocks.find((s) => s.symbol === "BRK.Bx")!;
+    expect(brk.pools).toBe(2);
+    expect(brk.reserve).toBe(143_610);
+    expect(brk.vol24).toBe(14_611_188);
+    expect(brk.ratio).toBeCloseTo(14_611_188 / 54_587, 6);
+    expect(stocks[0].symbol).toBe("BRK.Bx"); // 出来高順
+  });
+
+  it("自身の残高が分からない・対象外の株トークンは比を出さない（値を作らない）", () => {
+    const { stocks } = aggregateFlow(
+      [pool({ quoteMint: "SPY", quoteSymbol: "SPYx", vol24: 5 }), pool({ quoteMint: "FAKE", quoteSymbol: "NVDAx", vol24: 9 })],
+      tickers, own, NOW,
+    );
+    expect(stocks.find((s) => s.symbol === "SPYx")!.ratio).toBeNull();
+    const fake = stocks.find((s) => s.symbol === "NVDAx")!;
+    expect(fake.tracked).toBe(false);
+    expect(fake.ratio).toBeNull();
+  });
+
+  it("直近 24 時間に作られたプールだけを新しい順に返す", () => {
+    const { recent } = aggregateFlow(
+      [pool({ address: "old", createdAt: NOW - 90_000 }), pool({ address: "new", createdAt: NOW - 600 }), pool({ address: "mid", createdAt: NOW - 3600 }), pool({ address: "none", createdAt: null })],
+      tickers, own, NOW,
+    );
+    expect(recent.map((p) => p.address)).toEqual(["new", "mid"]);
+  });
+
+  it("megafilter の応答を読む（quote_token の mint・DEX・作成時刻）", () => {
+    const [p] = parseFlowPools([
+      {
+        attributes: { address: "P", name: "Warren / BRK.Bx", reserve_in_usd: "124545.06", volume_usd: { h24: "8561633.8" }, pool_created_at: "2026-12-01T23:17:45Z" },
+        relationships: { quote_token: { data: { id: "solana_BRKmint" } }, dex: { data: { id: "raydium" } } },
+      },
+    ]);
+    expect(p.quoteMint).toBe("BRKmint");
+    expect(p.quoteSymbol).toBe("BRK.Bx");
+    expect(p.dex).toBe("raydium");
+    expect(p.createdAt).toBe(Date.UTC(2026, 11, 1, 23, 17, 45) / 1000);
+  });
+});

@@ -14,7 +14,7 @@ TruePeg divides the pool price by the *effective* on-chain multiplier, compares 
 
 ## Status
 
-Skeleton: the Board (all xStocks in one table) works. Detail view, flow view, wallet view and reactions are planned.
+Working: Board (all xStocks, corrected per-share price vs a 24/7 futures reference), per-token detail (`/token/[ticker]`: pools, reference breakdown, multiplier, Jupiter sell quotes), Flow (`/flow`: stock-quoted pools and a 36-hour BRK.Bx example), and My holdings (`/holdings`: wallet connect or pasted address, read-only). Reactions are planned.
 
 ## Setup
 
@@ -48,10 +48,19 @@ All calls are server-side, cached, and budgeted.
 - `/rwas/list`, `/rwas/{id}?tokens=true` — RWA ledger, to confirm a mint is a genuine xStock
 - `/onchain/search/pools` — discover candidate pools per ticker
 - `/onchain/networks/solana/pools/multi/{addresses}` — pool price and reserves for all tickers in one call
-- `/derivatives?rwa_ids=` — perpetual futures used as the 24/7 reference
+- `/derivatives?rwa_ids=` — perpetual futures used as the 24/7 reference (all tickers in one paginated request: `per_page=250`, `contract_type=perpetual`)
+- `/onchain/networks/solana/tokens/{mint}/pools` — all pools of one token (detail view)
+- `/onchain/pools/megafilter?quote_token_preset=rwa_stock` — pools quoted in a stock token (Flow view)
 
 Data by CoinGecko API.
 
+## Other data sources
+
+- Jupiter Swap API (`GET /swap/v2/order`, keyless) — sell quotes for $1k / $10k and for a whole holding. Used only to show exit cost.
+- Binance public API — hourly futures candles for the BRK.Bx example on the Flow page (static JSON in `data/`).
+
+Price and futures data are fetched together as one 120-second snapshot, so a deviation is never computed from a stale half. If CoinGecko cannot be reached or the daily call budget is used up, the last snapshot is shown with its timestamp.
+
 ## How Solana is used
 
-The mint account of each xStock is read with `getMultipleAccounts` (`jsonParsed`). The Token-2022 `scaledUiAmountConfig` extension provides `multiplier`, `newMultiplier` and `newMultiplierEffectiveTimestamp`, so upcoming multiplier changes are visible on-chain before they take effect.
+The mint account of each xStock is read with `getMultipleAccounts` (`jsonParsed`). The Token-2022 `scaledUiAmountConfig` extension provides `multiplier`, `newMultiplier` and `newMultiplierEffectiveTimestamp`, so upcoming multiplier changes are visible on-chain before they take effect. The holdings view reads Token-2022 token accounts with `getTokenAccountsByOwner`. Note: the RPC `uiAmount` of a scaled-UI-amount token already includes the multiplier, so shares are computed from the raw `amount` (never multiply `uiAmount` again).

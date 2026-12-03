@@ -1,9 +1,11 @@
-// 参照価格: /derivatives?rwa_ids=<id> から、直近 15 分に約定のある無期限先物の出来高上位 5 市場。
+// 参照価格: /derivatives から、直近 15 分に約定のある無期限先物の出来高上位 5 市場。
+// 19 銘柄ぶんを rwa_ids にまとめて渡し、per_page=250 でページ送りする（2026-12-03 実測: 5 回で 1,028 行。銘柄別に呼んだ場合と行数が一致）。
 import { cgGet } from "./coingecko";
 import type { Reference } from "./types";
 
 export type DerivativeRow = {
   market?: string;
+  rwa_id?: string | null;
   contract_type?: string;
   price?: string | number | null;
   volume_24h?: string | number | null;
@@ -25,6 +27,8 @@ function median(xs: number[]): number {
 export const MIN_BAND_BPS = 10;
 const FRESH_SEC = 15 * 60;
 const TOP_N = 5;
+const PER_PAGE = 250;
+const MAX_PAGES = 8;
 
 /** 取れる市場が無ければ null（推定値で埋めない） */
 export function computeReference(rows: DerivativeRow[], nowSec: number): Reference | null {
@@ -47,11 +51,34 @@ export function computeReference(rows: DerivativeRow[], nowSec: number): Referen
     max,
     bandBps: Math.max(MIN_BAND_BPS, spread),
     markets: top.map((r) => r.market),
+    components: top.map((r) => ({ market: r.market, price: r.price, volume24h: r.vol, ageSec: Math.max(0, nowSec - r.at) })),
     nFresh: fresh.length,
   };
 }
 
-export async function fetchReference(rwaId: string, nowSec = Math.floor(Date.now() / 1000)): Promise<Reference | null> {
-  const { data } = await cgGet<DerivativeRow[]>("/derivatives", { rwa_ids: rwaId }, 60_000);
-  return computeReference(Array.isArray(data) ? data : [], nowSec);
+/** 行を rwa_id ごとに分けて、銘柄ごとの参照を作る。行が無い・古い銘柄は null */
+export function referencesByRwa(rows: DerivativeRow[], rwaIds: string[], nowSec: number): Map<string, Reference | null> {
+  const by = new Map<string, DerivativeRow[]>();
+  for (const r of rows) {
+    if (!r.rwa_id) continue;
+    (by.get(r.rwa_id) ?? by.set(r.rwa_id, []).get(r.rwa_id)!).push(r);
+  }
+  return new Map(rwaIds.map((id) => [id, computeReference(by.get(id) ?? [], nowSec)]));
+}
+
+/** 全銘柄の無期限先物の行を、取れるだけ取る（キャッシュなし・古いキャッシュへの逃げなし）。呼び出しは 1 + ページ数 回ではなくページ数だけ */
+export async function fetchDerivativeRows(rwaIds: string[]): Promise<DerivativeRow[]> {
+  const rows: DerivativeRow[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const { data } = await cgGet<DerivativeRow[]>(
+      "/derivatives",
+      { rwa_ids: rwaIds.join(","), contract_type: "perpetual", per_page: PER_PAGE, order: "volume_desc", page },
+      0,
+      false,
+    );
+    const got = Array.isArray(data) ? data : [];
+    rows.push(...got);
+    if (got.length < PER_PAGE) return rows;
+  }
+  throw new Error(`derivatives: ${MAX_PAGES} ページで終わらない`);
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { deviationBps, marketState, perShare, withinBand } from "@/lib/fairvalue";
+import { deviationBps, marketState, perShare, qualityFlags, withinBand } from "@/lib/fairvalue";
 import { effectiveMultiplier } from "@/lib/solana";
 import type { Reference } from "@/lib/types";
 import { NFLX, STRC } from "./fixtures";
 
 const ref = (price: number, bandBps = 10): Reference => ({
-  price, min: price, max: price, bandBps, markets: [], nFresh: 5,
+  price, min: price, max: price, bandBps, markets: [], components: [], nFresh: 5,
 });
 
 describe("1 株あたりと乖離", () => {
@@ -52,5 +52,36 @@ describe("米国市場の状態", () => {
     expect(marketState(Date.UTC(2026, 11, 5, 15, 0))).toBe("closed"); // 土
     expect(marketState(Date.UTC(2026, 11, 3, 3, 0))).toBe("closed"); // 水 22:00 ET
     expect(marketState(Date.UTC(2026, 11, 2, 7, 0))).toBe("closed"); // 水 02:00 ET
+  });
+});
+
+describe("休場日と短縮日", () => {
+  it("2026-12-25・2027-01-01・2027-01-18 は平日でも休場（時間外もなし）", () => {
+    expect(marketState(Date.UTC(2026, 11, 25, 15, 0))).toBe("closed"); // 金 10:00 ET
+    expect(marketState(Date.UTC(2026, 11, 25, 22, 0))).toBe("closed");
+    expect(marketState(Date.UTC(2027, 0, 1, 15, 0))).toBe("closed");
+    expect(marketState(Date.UTC(2027, 0, 18, 15, 0))).toBe("closed"); // 月
+  });
+  it("休場日の翌日は通常どおり", () => {
+    expect(marketState(Date.UTC(2027, 0, 19, 15, 0))).toBe("regular");
+    expect(marketState(Date.UTC(2026, 11, 28, 15, 0))).toBe("regular");
+  });
+  it("短縮日 12/24: 18:00Z（13:00 ET）で取引時間が終わる", () => {
+    expect(marketState(Date.UTC(2026, 11, 24, 17, 59))).toBe("regular");
+    expect(marketState(Date.UTC(2026, 11, 24, 18, 0))).toBe("extended");
+    expect(marketState(Date.UTC(2026, 11, 24, 15, 0))).toBe("regular");
+  });
+});
+
+describe("薄い・古いの印", () => {
+  it("残高 $50k 未満は薄い（NFLXx の約 $12k）。$50k 以上は付かない", () => {
+    expect(qualityFlags(11_863, 40).thin).toBe(true);
+    expect(qualityFlags(49_999, 40).thin).toBe(true);
+    expect(qualityFlags(50_000, 40).thin).toBe(false);
+  });
+  it("直近 1 時間の約定が 0 件なら古い。約定数が不明なら付けない", () => {
+    expect(qualityFlags(1e6, 0).old).toBe(true);
+    expect(qualityFlags(1e6, 1).old).toBe(false);
+    expect(qualityFlags(1e6, null).old).toBe(false);
   });
 });
