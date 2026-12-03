@@ -1,5 +1,5 @@
 // 一覧（Board）の組み立て。キャッシュ: 銘柄の発見 6h、プール価格 60s、先物 60s、倍率 5 分。
-import { BudgetExceeded, cgGet } from "./coingecko";
+import { BudgetExceeded, callsToday, cgGet, dailyLimit } from "./coingecko";
 import { deviationBps, marketState, perShare, withinBand } from "./fairvalue";
 import { fetchReference } from "./reference";
 import { effectiveMultiplier, fetchMultipliers } from "./solana";
@@ -99,5 +99,12 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     };
   });
 
-  return { asOf: nowSec, marketState: marketState(now), rows, stale, warnings };
+  return {
+    asOf: nowSec,
+    marketState: marketState(now),
+    rows,
+    stale,
+    warnings,
+    cgCalls: { today: callsToday(), limit: dailyLimit() },
+  };
 }

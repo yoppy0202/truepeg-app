@@ -37,7 +37,14 @@ describe("プールの選択", () => {
     expect(pickPool(only, ledger)).toBeNull();
   });
 
-  it("台帳の応答の形に依存せず mint を集める", () => {
+  it("台帳の実応答の形: platforms.solana だけを集める（EVM のアドレスは入れない）", () => {
+    const mints = collectLedgerMints({
+      tokens: [{ platforms: { solana: NFLX.mint, ethereum: "0xa6a65ac27e76cd53cb0000000000000000000000" } }],
+    });
+    expect([...mints]).toEqual([NFLX.mint]);
+  });
+
+  it("台帳の応答の形が違っても mint を集める（フォールバック）", () => {
     const mints = collectLedgerMints({ tokens: [{ chain: "solana", contract_address: NFLX.mint }, { x: ["short", NFLX.mint] }] });
     expect(mints.has(NFLX.mint)).toBe(true);
     expect(mints.size).toBe(1);
