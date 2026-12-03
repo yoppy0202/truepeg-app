@@ -104,6 +104,18 @@ Data by CoinGecko API.
 - **Jupiter Swap API** (`GET https://api.jup.ag/swap/v2/order`, keyless): quotes for Check a trade and the Token view. Calls are serialized with a 2.2-second gap (under 0.5 requests per second) and the same (token, side, amount) is cached for 60 seconds.
 - **Binance public API**: hourly futures candles for the BRK.Bx example on the Flow page (static JSON in `data/`).
 
+## Running in production
+
+Run it as **one long-lived Node process** (`next build` then `next start`), for example one Render Web Service (`render.yaml`). Do not run it on a serverless platform:
+
+- The 120-second snapshot cache, the daily CoinGecko call counter and the 10-minute onchain-balance cache all live in the process's memory. With one function instance per request they are not shared, so calls multiply and the daily limit stops working.
+- Checking every pool onchain takes about 90 seconds on a cold start with a public RPC, longer than a typical function time limit.
+- Keep the instance count at 1 for the same reason.
+
+Set `SOLANA_RPC_URL` to a provider endpoint (the public endpoint is rate-limited) and keep the key in the host's environment variables only. `GET /api/health` returns the uptime, the time of the last snapshot, today's CoinGecko call count and limit, and the last successful RPC time. It calls neither CoinGecko nor Solana, so it is safe for health checks and uptime monitors. It never returns keys or URLs.
+
+**CoinGecko budget.** `CG_DAILY_LIMIT` defaults to 12,000 calls per UTC day in production. The key is shared with a separate forward-recording process that uses about 10,000 calls a day, so with a 500,000-call monthly plan about 200,000 calls a month (about 6,600 a day) remain for this app. The default cap alone would allow up to 360,000 a month, so set `CG_DAILY_LIMIT` lower (for example 6,000) if both processes run all month. A Board refresh costs about 8 calls per 120 seconds only while someone (or a monitor) keeps requesting it; with nobody requesting, it costs nothing. Expected usage will be measured and written here before deployment.
+
 ## Limits and cautions
 
 - **Futures are not the spot fair price of a stock.** A perpetual future carries its own basis, funding and venue differences; venues commonly differ by 0.15–0.20%. That is why the reference comes with a confidence range, and why a gap inside it is shown as `In line`. The quote age effect uses the pool's own moves, so it cannot see the futures moving while a pool is idle; such rows can read `Premium` / `Discount` with an effect of 0.

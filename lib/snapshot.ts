@@ -102,6 +102,11 @@ export class SnapshotStore {
     private ttlMs = SNAPSHOT_TTL_MS,
   ) {}
 
+  /** 最後に取れた組の時刻（unix 秒）。まだ無ければ null（/api/health 用。取得はしない） */
+  lastAsOf(): number | null {
+    return this.last ? this.last.snap.asOf : null;
+  }
+
   get(now = Date.now()): Promise<SnapshotResult> {
     if (this.last && now - this.last.at < this.ttlMs) {
       return Promise.resolve({ snap: this.last.snap, fresh: true, reason: null });

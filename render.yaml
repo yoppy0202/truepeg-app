@@ -1,0 +1,23 @@
+# Render の Blueprint。常時起動の Node サーバー 1 台（Web Service）。
+# 1 プロセスで動かす前提: スナップショットの 120 秒キャッシュ・1 日の呼び出し上限のカウンタ・チェーンの読み取りの 10 分キャッシュは
+# プロセス内のメモリにあり、関数ごとに起動し直す環境（serverless）では共有されない。台数は 1 のまま増やさない。
+# 値はここに書かない。環境変数は Render の画面で入れる（sync: false）。
+services:
+  - type: web
+    name: truepeg
+    runtime: node
+    plan: starter # 常時起動。無料プランは一定時間で止まるためメモリのキャッシュが消える
+    numInstances: 1
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: SOLANA_RPC_URL
+        sync: false
+      - key: CG_DAILY_LIMIT
+        sync: false # 省略すると本番の既定 12000
