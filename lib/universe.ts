@@ -1,15 +1,11 @@
-// 対象の xStocks。mint が「Xs」で始まり、かつ CoinGecko の RWA 台帳のトークンに載っているものだけ。
-// 名前だけで拾わない（BRK.Bx の偽物: 価格 $0.01）。
+// 対象の xStocks は CoinGecko の RWA 台帳から作る（固定のリストは持たない）。
+// 台帳の発行体 xstocks-ecosystem のトークンのうち、Solana の mint が「Xs」で始まるものすべてが候補。
+// 一覧に出すのは、その mint を base に持つ USD 建てプールで残高 $10k 以上があるもの。名前だけで拾わない（BRK.Bx の偽物: 価格 $0.01）。
+// 呼び出し（6〜24 時間キャッシュ）: 台帳 1 + 台帳の詳細 129 + 各 mint の最大プール 5 + 候補の全プール約 30 = 約 170 回。
 import { cgGet } from "./coingecko";
 import type { UniverseEntry } from "./types";
 
-/** xStock のティッカー → /rwas/list の symbol */
-export const TICKERS: Record<string, string> = {
-  NVDAx: "nvda", TSLAx: "tsla", AAPLx: "aapl", NFLXx: "nflx", "BRK.Bx": "brk.b",
-  SPYx: "spy", QQQx: "qqq", MSTRx: "mstr", STRCx: "strc", CRCLx: "crcl",
-  COINx: "coin", HOODx: "hood", GOOGLx: "googl", METAx: "meta", AMZNx: "amzn",
-  MSFTx: "msft", KOx: "ko", GMEx: "gme", GLDx: "gld",
-};
+const ISSUER = "xstocks-ecosystem";
 
 /** 残高がこれ未満のプールは価格の計算に使わない */
 export const MIN_RESERVE_USD = 10_000;
@@ -80,42 +76,143 @@ export function pickPool(cands: PoolCandidate[], ledgerMints: ReadonlySet<string
   return ok[0] ?? null;
 }
 
-const SIX_HOURS = 6 * 3600_000;
-
-export type UniverseResult = { entries: UniverseEntry[]; skipped: { ticker: string; reason: string }[]; stale: boolean };
-
-/** 銘柄の発見（名前検索 + 台帳）。結果は 6 時間キャッシュするので、呼び出しは起動直後と 6 時間ごと */
-export async function loadUniverse(): Promise<UniverseResult> {
-  const list = await cgGet<{ id?: string; symbol?: string }[]>("/rwas/list", {}, SIX_HOURS);
-  const sym2id = new Map<string, string>();
-  for (const r of Array.isArray(list.data) ? list.data : []) {
-    const s = (r.symbol ?? "").toLowerCase();
-    if (s && r.id && !sym2id.has(s)) sym2id.set(s, r.id);
+/** ある mint のトークン別プール一覧（/tokens/{mint}/pools）から、その mint を base に持つプールだけを取り出す */
+export function mintPoolCandidates(mint: string, data: SearchPool[]): PoolCandidate[] {
+  const out: PoolCandidate[] = [];
+  for (const d of data) {
+    const a = d.attributes ?? {};
+    if (!a.address || d.relationships?.base_token?.data?.id !== `solana_${mint}`) continue;
+    const name = a.name ?? "";
+    out.push({ address: a.address, name, quote: name.split(" / ")[1]?.split(" ")[0] ?? "", reserve: Number(a.reserve_in_usd) || 0, mint });
   }
-  let stale = list.stale;
-  const entries: UniverseEntry[] = [];
-  const skipped: UniverseResult["skipped"] = [];
-  for (const [ticker, symbol] of Object.entries(TICKERS)) {
-    const rwaId = sym2id.get(symbol);
-    if (!rwaId) {
-      skipped.push({ ticker, reason: "not in the CoinGecko RWA ledger" });
-      continue;
-    }
-    const [detail, search] = await Promise.all([
-      cgGet<unknown>(`/rwas/${encodeURIComponent(rwaId)}`, { tokens: "true" }, SIX_HOURS),
-      cgGet<{ data?: SearchPool[] }>(
-        "/onchain/search/pools",
-        { query: ticker, network: "solana", include: "base_token" },
-        SIX_HOURS,
-      ),
-    ]);
-    stale = stale || detail.stale || search.stale;
-    const pool = pickPool(poolCandidates(ticker, search.data?.data ?? []), collectLedgerMints(detail.data));
-    if (!pool || !pool.mint) {
-      skipped.push({ ticker, reason: "no USD pool with $10k+ reserves for a genuine mint" });
-      continue;
-    }
-    entries.push({ ticker, symbol, rwaId, mint: pool.mint, poolAddress: pool.address, poolName: pool.name });
-  }
-  return { entries, skipped, stale };
+  return out;
 }
+
+type LedgerDetail = { tokens?: { symbol?: string; issuer_details?: { id?: string }; platforms?: Record<string, unknown> }[] };
+
+/** 台帳の詳細（?tokens=true）から、発行体 xstocks-ecosystem の Solana の「Xs」mint を取り出す */
+export function xstocksMints(detail: unknown): { mint: string; symbol: string }[] {
+  const out: { mint: string; symbol: string }[] = [];
+  for (const t of (detail as LedgerDetail | null)?.tokens ?? []) {
+    const a = t?.platforms?.solana;
+    if (t?.issuer_details?.id === ISSUER && typeof a === "string" && a.startsWith("Xs") && BASE58.test(a)) {
+      out.push({ mint: a, symbol: t.symbol ?? "" });
+    }
+  }
+  return out;
+}
+
+const SIX_HOURS = 6 * 3600_000;
+const DAY = 24 * 3600_000;
+const MULTI_TOKENS = 30;
+const CONCURRENCY = 8;
+
+export type LedgerToken = { ticker: string; mint: string; rwaId: string; symbol: string };
+export type UniverseResult = {
+  entries: UniverseEntry[];
+  /** 台帳の xStocks のうち一覧に出さないもの（理由つき） */
+  skipped: { ticker: string; reason: string }[];
+  /** 台帳の xStocks（Solana の Xs mint）すべて。資金の流れで「対象外」と誤表示しないために使う */
+  ledger: LedgerToken[];
+  stale: boolean;
+};
+
+/** 同時 CONCURRENCY 本で順に処理する。1 件の失敗は null にして続ける */
+async function pool<T, R>(items: T[], fn: (x: T) => Promise<R>): Promise<(R | null)[]> {
+  const out: (R | null)[] = new Array(items.length).fill(null);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        try {
+          out[i] = await fn(items[i]);
+        } catch {
+          out[i] = null;
+        }
+      }
+    }),
+  );
+  return out;
+}
+
+type TokenMultiItem = {
+  attributes?: { address?: string; symbol?: string };
+  relationships?: { top_pools?: { data?: { id?: string }[] } };
+};
+type TokenMulti = { data?: TokenMultiItem[]; included?: { id?: string; attributes?: { address?: string; reserve_in_usd?: string | number | null } }[] };
+
+/** 銘柄の発見（台帳 → 各 mint の最大プール → 候補の全プール）。結果はキャッシュ（台帳 24h・プール 6h） */
+export async function loadUniverse(): Promise<UniverseResult> {
+  let stale = false;
+  const markets = await cgGet<{ id?: string; symbol?: string }[]>("/rwas/markets", { issuer: ISSUER, per_page: 250 }, DAY);
+  stale = markets.stale;
+  const rwas = (Array.isArray(markets.data) ? markets.data : []).filter((r) => r.id);
+
+  const details = await pool(rwas, (r) => cgGet<unknown>(`/rwas/${encodeURIComponent(r.id as string)}`, { tokens: "true" }, DAY));
+  const ledger: LedgerToken[] = [];
+  const skipped: UniverseResult["skipped"] = [];
+  const seen = new Set<string>();
+  rwas.forEach((r, i) => {
+    const d = details[i];
+    if (!d) {
+      skipped.push({ ticker: (r.symbol ?? r.id ?? "?").toUpperCase(), reason: "ledger detail could not be loaded" });
+      return;
+    }
+    stale = stale || d.stale;
+    const found = xstocksMints(d.data);
+    if (found.length === 0) skipped.push({ ticker: (r.symbol ?? r.id ?? "?").toUpperCase(), reason: "no Solana mint starting with Xs in the CoinGecko RWA ledger" });
+    for (const t of found) {
+      if (seen.has(t.mint)) continue;
+      seen.add(t.mint);
+      ledger.push({ ticker: t.symbol, mint: t.mint, rwaId: r.id as string, symbol: r.symbol ?? "" });
+    }
+  });
+
+  // 各 mint の最大プール（30 mint ずつ）。表示名（NVDAx など）と、候補にするかの目安の残高を取る
+  const topReserve = new Map<string, number | null>();
+  for (let i = 0; i < ledger.length; i += MULTI_TOKENS) {
+    const chunk = ledger.slice(i, i + MULTI_TOKENS);
+    const r = await cgGet<TokenMulti>(
+      `/onchain/networks/solana/tokens/multi/${chunk.map((t) => t.mint).join(",")}`,
+      { include: "top_pools" },
+      SIX_HOURS,
+    );
+    stale = stale || r.stale;
+    const byId = new Map((r.data.included ?? []).map((p) => [p.id ?? `solana_${p.attributes?.address}`, Number(p.attributes?.reserve_in_usd) || 0]));
+    for (const d of r.data.data ?? []) {
+      const mint = d.attributes?.address;
+      const t = chunk.find((c) => c.mint === mint);
+      if (!mint || !t) continue;
+      if (d.attributes?.symbol) t.ticker = d.attributes.symbol;
+      const pid = d.relationships?.top_pools?.data?.[0]?.id;
+      topReserve.set(mint, pid ? (byId.get(pid) ?? null) : null);
+    }
+  }
+
+  const ledgerMints = new Set(ledger.map((t) => t.mint));
+  const candidates = ledger.filter((t) => (topReserve.get(t.mint) ?? 0) >= MIN_RESERVE_USD);
+  const picked = await pool(candidates, async (t) => {
+    const r = await cgGet<{ data?: SearchPool[] }>(`/onchain/networks/solana/tokens/${t.mint}/pools`, { page: 1 }, SIX_HOURS);
+    stale = stale || r.stale;
+    return pickPool(mintPoolCandidates(t.mint, r.data.data ?? []), ledgerMints);
+  });
+
+  const entries: (UniverseEntry & { reserve: number })[] = [];
+  const pickedBy = new Map(candidates.map((t, i) => [t.mint, picked[i]]));
+  for (const t of ledger) {
+    const p = pickedBy.get(t.mint);
+    if (p) {
+      entries.push({ ticker: t.ticker, symbol: t.symbol, rwaId: t.rwaId, mint: t.mint, poolAddress: p.address, poolName: p.name, reserve: p.reserve });
+    } else if (!topReserve.has(t.mint) || topReserve.get(t.mint) === null) {
+      skipped.push({ ticker: t.ticker, reason: "no pool found on CoinGecko" });
+    } else if ((topReserve.get(t.mint) ?? 0) < MIN_RESERVE_USD) {
+      skipped.push({ ticker: t.ticker, reason: "largest pool has under $10k reserves" });
+    } else {
+      skipped.push({ ticker: t.ticker, reason: "no USD pool with $10k+ reserves for this mint" });
+    }
+  }
+  entries.sort((a, b) => b.reserve - a.reserve);
+  return { entries: entries.map(({ reserve: _r, ...e }) => e), skipped, ledger, stale };
+}
+

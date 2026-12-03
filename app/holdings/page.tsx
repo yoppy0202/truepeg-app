@@ -1,9 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ConnectionProvider, WalletProvider, useWallet } from "@solana/wallet-adapter-react";
-import { WalletModalProvider, WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import "@solana/wallet-adapter-react-ui/styles.css";
+import { useCallback, useEffect, useState } from "react";
 import { Footer, Nav } from "@/app/nav";
 import { bps, usd } from "@/lib/format";
 import { SAMPLE_ADDRESS } from "@/lib/sample";
@@ -29,7 +26,6 @@ function Sell({ s, tiny }: { s: SellEstimate | null; tiny: boolean }) {
 }
 
 function Holdings() {
-  const { publicKey } = useWallet();
   const [input, setInput] = useState("");
   const [res, setRes] = useState<HoldingsResult | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -60,22 +56,12 @@ function Holdings() {
     }
   }, [look]);
 
-  useEffect(() => {
-    if (publicKey) {
-      setInput(publicKey.toBase58());
-      look(publicKey.toBase58());
-    }
-  }, [publicKey, look]);
-
   return (
     <>
       <p className="sub">
-        Your xStocks: raw amount, multiplier, shares, corrected value, value at the futures reference, and a Jupiter sell quote. Read-only: no signing, no transactions.
+        Your xStocks: raw amount, multiplier, shares, corrected value, value at the futures reference, and a Jupiter sell quote.
       </p>
-      <div className="row">
-        <WalletMultiButton />
-        <span className="dim">or paste an address</span>
-      </div>
+      <p className="sub"><strong>TruePeg never asks you to connect a wallet. Paste an address; everything is read-only.</strong></p>
       <div className="row">
         <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Solana address" spellCheck={false} />
         <button disabled={busy || !input.trim()} onClick={() => look(input.trim())}>Check</button>
@@ -127,19 +113,11 @@ function Holdings() {
 }
 
 export default function HoldingsPage() {
-  // ConnectionProvider is required by the wallet adapter, but this app never calls RPC from the browser (reads happen server-side)
-  const wallets = useMemo(() => [], []);
   return (
     <main>
       <Nav />
       <h1>My holdings</h1>
-      <ConnectionProvider endpoint="https://api.mainnet-beta.solana.com">
-        <WalletProvider wallets={wallets} autoConnect={false}>
-          <WalletModalProvider>
-            <Holdings />
-          </WalletModalProvider>
-        </WalletProvider>
-      </ConnectionProvider>
+      <Holdings />
       <Footer />
     </main>
   );

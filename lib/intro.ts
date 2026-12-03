@@ -27,10 +27,10 @@ export function pickExample(rows: BoardRow[]): BoardRow | null {
 export function introExample(rows: BoardRow[]): string | null {
   const r = pickExample(rows);
   if (!complete(r)) return null;
-  const band = Math.round(r.reference.bandBps);
+  const band = Math.round(r.bandBps ?? r.reference.bandBps);
   return (
     `Right now, ${r.ticker}: raw pool price ${usd(r.poolPrice)} vs futures ${usd(r.reference.price)} reads as ${bps(r.rawDeviationBps)}. ` +
     `Divided by the on-chain multiplier ${r.multiplier.effective.toFixed(5)} it is ${usd(r.perShare)}, ${bps(r.deviationBps)} ` +
-    `(${r.withinBand ? "inside" : "outside"} the ±${band} bps error band).`
+    `(${r.verdict}, error band ±${band} bps).`
   );
 }

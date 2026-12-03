@@ -111,7 +111,8 @@ export function aggregateFlow(
   }
   const stocks = [...by.values()];
   for (const s of stocks) s.ratio = s.ownReserve && s.ownReserve > 0 ? s.vol24 / s.ownReserve : null;
-  stocks.sort((a, b) => b.vol24 - a.vol24);
+  // 既定の並び: 出来高 ÷ 自身の残高の大きい順（比が出せないものは後ろ、出来高の順）
+  stocks.sort((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1) || b.vol24 - a.vol24);
   const recent = pools
     .filter((p) => p.createdAt !== null && nowSec - p.createdAt < 24 * 3600 && nowSec - p.createdAt >= 0)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
@@ -138,7 +139,7 @@ export async function getFlow(nowSec = Math.floor(Date.now() / 1000)): Promise<F
     if (got.length === 0) break;
   }
   const { snap } = await snapshotStore().get();
-  const tickerByMint = new Map(uni.entries.map((e) => [e.mint, e.ticker]));
+  const tickerByMint = new Map(uni.ledger.map((t) => [t.mint, t.ticker]));
   const own = new Map<string, number>();
   for (const e of uni.entries) {
     const r = snap.pools[e.poolAddress]?.reserve;

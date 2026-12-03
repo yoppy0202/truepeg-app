@@ -3,7 +3,7 @@ import { introExample, pickExample } from "@/lib/intro";
 import { effectiveMultiplier } from "@/lib/solana";
 import type { BoardRow, Reference } from "@/lib/types";
 
-const ref = (price: number, bandBps = 37): Reference => ({ price, min: price, max: price, bandBps, markets: [], components: [], nFresh: 5 });
+const ref = (price: number, bandBps = 37): Reference => ({ price, min: price, max: price, bandBps, ageSec: 300, markets: [], components: [], nFresh: 5 });
 
 function row(ticker: string, poolPrice: number | null, mult: number, refPrice: number | null): BoardRow {
   const m = effectiveMultiplier(mult, null, 0, 0);
@@ -13,7 +13,8 @@ function row(ticker: string, poolPrice: number | null, mult: number, refPrice: n
   return {
     ticker, mint: ticker, poolAddress: "p", poolName: `${ticker} / USDC`, poolPrice, reserveUsd: 2e5, multiplier: m,
     perShare: ps, reference: r, deviationBps: dev, rawDeviationBps: poolPrice !== null && r ? (poolPrice / r.price - 1) * 1e4 : null,
-    withinBand: dev === null || !r ? null : Math.abs(dev) <= r.bandBps, secondsToChange: null,
+    verdict: dev === null || !r ? "not comparable" : Math.abs(dev) <= r.bandBps ? "in band" : "outside band", why: null,
+    bandBps: r ? r.bandBps : null, exchangeBps: r ? r.bandBps : null, timeBps: r ? 0 : null, refAgeSec: r ? 300 : null, poolLastTrade: "5m", secondsToChange: null,
     thinPool: false, thin: false, old: false, tradesH1: 10,
   };
 }
@@ -27,7 +28,7 @@ describe("一覧の先頭の説明（実測の 1 例）", () => {
     expect(s).toContain("+1,094 bps");
     expect(s).toContain("1.10916");
     expect(s).toContain("+2 bps");
-    expect(s).toContain("inside the ±37 bps error band");
+    expect(s).toContain("in band, error band ±37 bps");
   });
 
   it("値が変われば文も変わる", () => {

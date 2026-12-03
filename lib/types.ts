@@ -1,3 +1,5 @@
+import type { TradeBucket, Verdict } from "./band";
+
 export type Multiplier = {
   /** 有効な倍率（有効時刻を過ぎていれば newMultiplier、そうでなければ multiplier） */
   effective: number;
@@ -14,8 +16,10 @@ export type Reference = {
   price: number;
   min: number;
   max: number;
-  /** 誤差幅（bps、片側）。下限 10 */
+  /** 取引所間の差の分（bps、片側）= max(10, 市場の min–max)。時間差の分は含まない（lib/band.ts） */
   bandBps: number;
+  /** 参照の古さ（秒）= 採用した 5 市場の最終約定からの秒数の中央値 */
+  ageSec: number;
   markets: string[];
   /** 参照に使った 5 市場の内訳（最終約定からの秒数つき） */
   components: { market: string; price: number; volume24h: number; ageSec: number }[];
@@ -49,8 +53,19 @@ export type BoardRow = {
   /** 参照が取れないとき null（値を作らない） */
   deviationBps: number | null;
   rawDeviationBps: number | null;
-  /** 誤差幅の内側（判定不能） */
-  withinBand: boolean | null;
+  /** 判定: in band / outside band / not comparable */
+  verdict: Verdict;
+  /** not comparable の理由 */
+  why: string | null;
+  /** 誤差幅の合計（取引所間の差 + 時間差）。計算できないとき null */
+  bandBps: number | null;
+  exchangeBps: number | null;
+  /** 時間差の分。不明なら null */
+  timeBps: number | null;
+  /** 参照の古さ（秒） */
+  refAgeSec: number | null;
+  /** 採用プールの最後の約定の区間 */
+  poolLastTrade: TradeBucket;
   /** 予定されている倍率の変更までの残り秒（予定ありのときだけ） */
   secondsToChange: number | null;
   /** プール残高が $10k 未満で価格に使えない */
@@ -66,6 +81,10 @@ export type Board = {
   asOf: number;
   marketState: MarketState;
   rows: BoardRow[];
+  /** 台帳の xStocks のうち一覧に出していないもの（理由つき） */
+  notListed: { ticker: string; reason: string }[];
+  /** 台帳に載っている xStocks（Solana の Xs mint）の数 */
+  ledgerCount: number;
   stale: boolean;
   warnings: string[];
   /** 今日（UTC）の CoinGecko 呼び出し回数と上限 */

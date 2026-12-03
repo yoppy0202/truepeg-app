@@ -1,6 +1,7 @@
 // 銘柄の詳細: プール一覧と価格差、参照の内訳、倍率、売り見積もり。
 import { cgGet } from "./coingecko";
-import { perShare } from "./fairvalue";
+import { judge, type Judgement } from "./band";
+import { perShare, qualityFlags } from "./fairvalue";
 import { quoteSellRaw, sellAmountRaw, summarizeQuote, type SellQuote } from "./jupiter";
 import { mintInfos, snapshotStore } from "./board";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
@@ -16,8 +17,10 @@ export type PoolRow = {
   reserve: number | null;
   vol24: number | null;
   tradesH1: number | null;
-  /** 残高 $10k 以上（価格差の計算に使う） */
+  /** 価格差の計算に使う = 残高 $10k 以上 かつ 直近 1 時間に約定がある */
   counted: boolean;
+  /** 止まっている（直近 1 時間の約定が 0 件）。価格差から外す */
+  idle: boolean;
 };
 
 export type TokenDetail = {
@@ -27,9 +30,14 @@ export type TokenDetail = {
   /** 今回の取得に失敗して前回の組を使っている */
   stale: boolean;
   pools: PoolRow[];
-  /** 残高 $10k 以上のプールだけでの 1 株あたり価格の最大 − 最小（USD と bps） */
+  /** 残高 $10k 以上で直近 1 時間に約定があるプールだけでの 1 株あたり価格の最大 − 最小（USD と bps）。該当が 1 件以下なら null（比較できるプールが無い） */
   poolSpread: { usd: number; bps: number; n: number } | null;
   reference: Reference | null;
+  /** 誤差幅の内訳と判定（メインのプールについて） */
+  judgement: Judgement | null;
+  /** 補正後の乖離（bps）とメインのプールの最後の約定の区間 */
+  deviationBps: number | null;
+  mainLastTrade: string | null;
   multiplier: Multiplier | null;
   /** 売り見積もり。取れなければ null（「見積もり不可」） */
   quotes: { sell1k: SellQuote | null; sell10k: SellQuote | null; notes: { sell1k: string | null; sell10k: string | null } };
@@ -76,13 +84,20 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
       reserve: p.reserve,
       vol24: p.vol24,
       tradesH1: p.tradesH1,
-      counted: (p.reserve ?? 0) >= MIN_RESERVE_USD && p.price !== null,
+      counted: (p.reserve ?? 0) >= MIN_RESERVE_USD && p.price !== null && (p.tradesH1 ?? 0) > 0,
+      idle: p.tradesH1 === 0,
     });
   }
   rows.sort((a, b) => (b.reserve ?? 0) - (a.reserve ?? 0));
 
   const ref = snap.refs[entry.rwaId] ?? null;
   const main = snap.pools[entry.poolAddress];
+  const mainPs = perShare(main?.price ?? null, m);
+  const dev = mainPs !== null && ref ? (mainPs / ref.price - 1) * 1e4 : null;
+  const flags = qualityFlags(main?.reserve ?? null, main?.tradesH1 ?? null);
+  const judgement = main
+    ? judge({ deviationBps: dev, reference: ref, changes: main.changes, lastTrade: main.lastTrade, thin: flags.thin, old: flags.old })
+    : null;
   let sell1k: SellQuote | null = null;
   let sell10k: SellQuote | null = null;
   const notes: { sell1k: string | null; sell10k: string | null } = { sell1k: null, sell10k: null };
@@ -108,6 +123,9 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     pools: rows,
     poolSpread: spreadOf(rows),
     reference: ref,
+    judgement,
+    deviationBps: dev,
+    mainLastTrade: main?.lastTrade ?? null,
     multiplier: m,
     quotes: { sell1k, sell10k, notes },
   };

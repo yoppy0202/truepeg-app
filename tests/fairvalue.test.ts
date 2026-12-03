@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CALENDAR_VERIFIED_THROUGH, US_HOLIDAYS, deviationBps, marketState, perShare, qualityFlags, withinBand } from "@/lib/fairvalue";
+import { CALENDAR_VERIFIED_THROUGH, US_HOLIDAYS, deviationBps, marketState, perShare, qualityFlags } from "@/lib/fairvalue";
 import { effectiveMultiplier } from "@/lib/solana";
 import type { Reference } from "@/lib/types";
 import { NFLX, STRC } from "./fixtures";
 
 const ref = (price: number, bandBps = 10): Reference => ({
-  price, min: price, max: price, bandBps, markets: [], components: [], nFresh: 5,
+  price, min: price, max: price, bandBps, ageSec: 300, markets: [], components: [], nFresh: 5,
 });
 
 describe("1 株あたりと乖離", () => {
@@ -27,19 +27,12 @@ describe("1 株あたりと乖離", () => {
 
   it("参照が取れないときは null（値を作らない）", () => {
     expect(deviationBps(98.7, null)).toBeNull();
-    expect(withinBand(null, null)).toBeNull();
   });
 
   it("倍率が取れないときは 1 株あたりも null", () => {
     expect(perShare(100, null)).toBeNull();
   });
 
-  it("誤差幅の内側なら判定不能、外側なら判定できる", () => {
-    const r = ref(100, 20);
-    expect(withinBand(18, r)).toBe(true);
-    expect(withinBand(-20, r)).toBe(true);
-    expect(withinBand(21, r)).toBe(false);
-  });
 });
 
 describe("米国市場の状態", () => {
