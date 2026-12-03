@@ -43,6 +43,10 @@ export function parseMultiplier(account: ParsedMint | null | undefined, nowSec: 
 
 export const rpcUrl = () => process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
 
+const rg = globalThis as unknown as { __rpcOkAt?: number };
+/** RPC の最後の成功時刻（ミリ秒）。まだ成功が無ければ null（/api/health 用） */
+export const rpcLastOkMs = (): number | null => rg.__rpcOkAt ?? null;
+
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   const res = await fetch(rpcUrl(), {
     method: "POST",
@@ -53,6 +57,7 @@ export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
   if (!res.ok) throw new Error(`Solana RPC ${res.status}`);
   const j = (await res.json()) as { result?: T; error?: { message?: string } };
   if (j.error || j.result === undefined) throw new Error(`Solana RPC: ${j.error?.message ?? "empty"}`);
+  rg.__rpcOkAt = Date.now();
   return j.result;
 }
 
