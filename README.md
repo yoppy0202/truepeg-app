@@ -19,7 +19,7 @@ TruePeg divides each pool price by the *effective* on-chain multiplier, compares
 | **Board** `/` | All tracked xStocks: per-share price (after the multiplier), futures reference ± error band, deviation (or "undetermined"), the deviation *before* correction, the multiplier and any scheduled change, pool reserves, US market state. `thin` / `stale` tags mark prices that should not be over-read. The intro line shows a live example computed from the current data. |
 | **Token** `/token/[ticker]` | Every pool of the token (price, reserves, volume, trades in the last hour) and the spread between pools; the futures used as the reference and their ages; the multiplier now and next; Jupiter sell quotes for $1k and $10k. |
 | **Flow** `/flow` | Pools quoted in a stock token (meme / stock pairs): per stock token, 24h volume ÷ the reserves of its own USD pool; pools created in the last 24 hours; a 36-hour BRK.Bx example. |
-| **My holdings** `/holdings` | Connect a wallet or paste an address (read-only, no signing): raw amount, multiplier, shares, corrected value, value at the reference, and a sell quote. If the whole position cannot be quoted, the largest of $100k / $10k / $1k that can be quoted is shown. |
+| **My holdings** `/holdings` | Paste an address (TruePeg never asks you to connect a wallet; everything is read-only): raw amount, multiplier, shares, corrected value, value at the reference, and a sell quote. If the whole position cannot be quoted, the largest of $100k / $10k / $1k that can be quoted is shown. |
 
 Screenshots: `docs/screenshots/` (to be added before submission).
 
@@ -66,7 +66,7 @@ Data by CoinGecko API.
 
 - **Multiplier from the chain.** The mint account of each xStock is read with `getMultipleAccounts` (`jsonParsed`). The Token-2022 `scaledUiAmountConfig` extension gives `multiplier`, `newMultiplier` and `newMultiplierEffectiveTimestamp`. The effective multiplier is `newMultiplier` once its timestamp has passed, otherwise `multiplier`. A change is "scheduled" when the timestamp is in the future and the value differs, so upcoming changes are visible on-chain before they take effect.
 - **Wallet holdings.** The holdings view reads Token-2022 token accounts with `getTokenAccountsByOwner`. For a scaled-UI-amount token the RPC `uiAmount` already includes the multiplier, so shares are computed from the raw `amount` (`amount ÷ 10^decimals × effective multiplier`); `uiAmount` is never multiplied again.
-- **Wallet connection** uses `@solana/wallet-adapter` for connecting only. The app never asks for a signature or a transaction.
+- **No wallet connection.** TruePeg never asks you to connect a wallet. Paste an address; everything is read-only. The app has no wallet-adapter dependency and never asks for a signature or a transaction.
 
 ## Other data sources
 
