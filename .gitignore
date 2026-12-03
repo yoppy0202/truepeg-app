@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets: .env* は example 以外すべて除外
+.env*
+!.env.example
+
+.cache/
+*.log
+.vercel/
