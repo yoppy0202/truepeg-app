@@ -21,9 +21,20 @@ export function isGenuineXStock(mint: string | null | undefined, ledgerMints: Re
   return !!mint && mint.startsWith("Xs") && ledgerMints.has(mint);
 }
 
-/** /rwas/{id}?tokens=true の応答から、アドレスらしい文字列をすべて集める（応答の形に依存しない） */
+/**
+ * /rwas/{id}?tokens=true の応答から Solana の mint を集める。
+ * 実応答（2026-12-03）は tokens[].platforms.solana。形が違うときだけ、アドレスらしい文字列をすべて集める。
+ */
 export function collectLedgerMints(detail: unknown): Set<string> {
   const out = new Set<string>();
+  const tokens = (detail as { tokens?: { platforms?: Record<string, unknown> }[] } | null)?.tokens;
+  if (Array.isArray(tokens)) {
+    for (const t of tokens) {
+      const a = t?.platforms?.solana;
+      if (typeof a === "string" && BASE58.test(a)) out.add(a);
+    }
+    if (out.size > 0) return out;
+  }
   const walk = (x: unknown) => {
     if (typeof x === "string") {
       if (BASE58.test(x)) out.add(x);

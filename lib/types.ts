@@ -61,4 +61,6 @@ export type Board = {
   rows: BoardRow[];
   stale: boolean;
   warnings: string[];
+  /** 今日（UTC）の CoinGecko 呼び出し回数と上限 */
+  cgCalls: { today: number; limit: number };
 };
