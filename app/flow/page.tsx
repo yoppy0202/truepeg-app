@@ -3,67 +3,166 @@
 import { useEffect, useMemo, useState } from "react";
 import { useT } from "@/app/i18n";
 import { PoolLink } from "@/app/poolLink";
-import { agoText, usd } from "@/lib/format";
+import { BarChart } from "@/app/barChart";
+import { agoText, pct, usd } from "@/lib/format";
 import { dexName, displayPoolName } from "@/lib/poolLinks";
 import { LOW_LIQUIDITY_USD } from "@/lib/params";
 import { limitNotice } from "@/lib/limitNotice";
-import { newestSummary, type Flow, type FlowStock } from "@/lib/flow";
+import { NEWEST_SHOWN, type Flow, type FlowStock } from "@/lib/flow";
+import { rateText, sliceAround, spanParts, type NewestTrend } from "@/lib/flowTrend";
 import type { Key } from "@/lib/i18n";
 import example from "@/data/brkb_36h.json";
 
 type Hour = { t: number; token: number; futures: number; diffBps: number; volumeUsd: number };
 const hours = example.hours as Hour[];
+/** 出来高が跳ねた時間（2026-12-01 23:00Z）。期間ボタンの 12h / 6h はこの周りを切り出す */
+const SPIKE_T = 1796166000;
+const PERIODS = [36, 12, 6] as const;
+type Period = (typeof PERIODS)[number];
+const PERIOD_KEY: Record<Period, Key> = { 36: "flow.per.36", 12: "flow.per.12", 6: "flow.per.6" };
 
-/** BRK.Bx, 36 hours: top = hourly volume (log-scale bars), bottom = token minus futures (%) */
+/** UTC の時刻（MM-DD HH:00）。グラフの値の行・表・軸で同じ書き方にする */
+const timeText = (sec: number) => new Date(sec * 1000).toISOString().slice(5, 13).replace("T", " ") + ":00";
+/** 軸のラベル: 時間だけ（21Z）。最初の棒と 0 時の棒は日付つき（12-02 00Z）。ラベルを出す間隔は棒の数で決める */
+const axisText = (sec: number, i: number) => {
+  const s = new Date(sec * 1000).toISOString();
+  return i === 0 || s.slice(11, 13) === "00" ? `${s.slice(5, 10)} ${s.slice(11, 13)}Z` : `${s.slice(11, 13)}Z`;
+};
+const axisStep = (n: number) => (n > 24 ? 6 : n > 4 ? 2 : 1);
+
+/** 期間ボタン（36h / 12h / 6h）。BRK.Bx のグラフと新しいプールのグラフの上で同じ作り */
+function Seg<T extends string | number>({ label, items, value, onChange }: { label: string; items: { id: T; text: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="seg" role="group" aria-label={label}>
+      {items.map((it) => (
+        <button key={String(it.id)} type="button" aria-pressed={value === it.id} onClick={() => onChange(it.id)}>{it.text}</button>
+      ))}
+    </div>
+  );
+}
+
+/** BRK.Bx, 36 hours: top = hourly volume (log-scale bars), bottom = token minus futures (%). Period buttons only slice the embedded data. */
 function Chart() {
   const { t } = useT();
-  const W = 960, pad = { l: 56, r: 12, t: 12, b: 28 }, h1 = 140, h2 = 120, gap = 28;
-  const H = pad.t + h1 + gap + h2 + pad.b;
-  const n = hours.length;
-  const r2 = (v: number) => Math.round(v * 100) / 100; // round so server and browser render identical SVG
-  const bw = r2((W - pad.l - pad.r) / n);
-  const x = (i: number) => r2(pad.l + i * bw);
+  const [period, setPeriod] = useState<Period>(36);
+  const spike = hours.findIndex((h) => h.t === SPIKE_T);
+  const { start, end } = sliceAround(hours.length, spike, period);
+  const view = hours.slice(start, end);
   const lv = (v: number) => Math.log10(Math.max(v, 1));
-  const vmax = Math.max(...hours.map((h) => lv(h.volumeUsd)));
+  const vmax = Math.max(...hours.map((h) => lv(h.volumeUsd))); // 目盛りは 36 時間全体のまま（期間を変えても高さを比べられる）
   const dmax = 60;
-  const yv = (v: number) => r2(pad.t + h1 - (lv(v) / vmax) * h1);
-  const yd = (d: number) => r2(pad.t + h1 + gap + h2 / 2 - (d / dmax) * (h2 / 2));
-  const spike = hours.findIndex((h) => h.t === 1796166000);
   const label = (v: number) => (v >= 1e6 ? `$${v / 1e6}M` : v >= 1e3 ? `$${v / 1e3}k` : `$${v}`);
+  const step = axisStep(view.length);
   return (
-    <div className="chart-scroll">
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={t("flow.chart.aria")}>
-        {[1e2, 1e4, 1e6].map((v) => (
-          <g key={v}>
-            <line x1={pad.l} x2={W - pad.r} y1={yv(v)} y2={yv(v)} stroke="var(--line)" />
-            <text x={pad.l - 6} y={yv(v) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{label(v)}</text>
-          </g>
+    <>
+      <Seg label={t("flow.per.label")} items={PERIODS.map((p) => ({ id: p, text: t(PERIOD_KEY[p]) }))} value={period} onChange={setPeriod} />
+      <BarChart
+        length={view.length}
+        ariaLabel={t("flow.chart.aria")}
+        hint={t("flow.chart.hint")}
+        panels={[
+          {
+            title: t("flow.chart.vol"),
+            height: 140,
+            ticks: [1e2, 1e4, 1e6].map((v) => ({ frac: (lv(v) / vmax) * 0.88, label: label(v) })),
+            frac: (i) => (lv(view[i].volumeUsd) / vmax) * 0.88, // 上に題の分の余白を残す
+            fill: () => "var(--accent)",
+            opacity: (i) => (view[i].t >= SPIKE_T ? 0.9 : 0.45),
+          },
+          {
+            title: t("flow.chart.diff"),
+            height: 120,
+            diverging: true,
+            ticks: [
+              { frac: 0.5 / (dmax / 100), label: `+0.50%`, dashed: true },
+              { frac: 0, label: "0" },
+              { frac: -0.5 / (dmax / 100), label: `−0.50%`, dashed: true },
+            ],
+            frac: (i) => Math.max(-1, Math.min(1, view[i].diffBps / dmax)),
+            // 割高側（トークンが先物より高い）= --warn、割安側 = --disc（Light / Dark どちらでも読める色。tests/contrast.test.ts で確認）
+            fill: (i) => (view[i].diffBps >= 0 ? "var(--warn)" : "var(--disc)"),
+          },
+        ]}
+        describe={(i) => t("flow.chart.value", { time: timeText(view[i].t), vol: usd(view[i].volumeUsd, 0), diff: pct(view[i].diffBps) })}
+        xLabel={(i) => (i % step === 0 ? axisText(view[i].t, i) : null)}
+        table={{
+          summary: t("flow.chart.table"),
+          head: [t("flow.tb.time"), t("flow.tb.vol"), t("flow.tb.token"), t("flow.tb.fut"), t("flow.tb.diff")],
+          rows: view.map((h) => [timeText(h.t), usd(h.volumeUsd, 0), usd(h.token, 2), usd(h.futures, 2), pct(h.diffBps)]),
+        }}
+      />
+    </>
+  );
+}
+
+/** 新しい株建てプールの傾向: 件数・1 時間あたり・建値の株トークン・時間ごとの作成数・合計。取れた範囲（最大 100 件）だけから数えた値 */
+function Trend({ trend }: { trend: NewestTrend }) {
+  const { t } = useT();
+  if (trend.count === 0 || trend.spanSec === null) return null;
+  const sp = spanParts(trend.spanSec);
+  const span = sp.d > 0 ? t("flow.span.dh", { d: sp.d, h: sp.h }) : sp.h > 0 ? (sp.m > 0 ? t("flow.span.hm", { h: sp.h, m: sp.m }) : t("flow.span.h", { h: sp.h })) : t("flow.span.m", { m: sp.m });
+  const rows = [...trend.quotes.map((q) => ({ name: q.symbol, count: q.count, other: false })), ...(trend.other > 0 ? [{ name: t("flow.trend.other"), count: trend.other, other: true }] : [])];
+  const top = Math.max(1, ...rows.map((r) => r.count));
+  const maxHour = Math.max(1, ...trend.hourly.map((h) => h.count));
+  const nh = trend.hourly.length;
+  const step = axisStep(nh);
+  const hh = (sec: number) => timeText(sec);
+  return (
+    <section className="trend" aria-label={t("flow.trend.title")}>
+      <h3>{t("flow.trend.title")}</h3>
+      <p className="trend-line">
+        {trend.count === 1 || trend.perHour === null ? t("flow.trend.line1", { n: trend.count, span }) : t("flow.trend.line", { n: trend.count, span, rate: rateText(trend.perHour) })}
+      </p>
+      <div className="cards-row">
+        <div className="stat">
+          <div className="k">{t("flow.trend.tot.liq")}</div>
+          <div className="v">{usd(trend.totalReserve, 0)}</div>
+        </div>
+        <div className="stat">
+          <div className="k">{t("flow.trend.tot.vol")}</div>
+          <div className="v">{usd(trend.totalVol24, 0)}</div>
+        </div>
+        <div className="stat">
+          <div className="k">{t("flow.trend.tot.low")}</div>
+          <div className="v">{trend.lowShare === null ? "—" : `${Math.round(trend.lowShare * 100)}%`}</div>
+          <div className="n">{t("flow.trend.tot.lowN", { n: trend.lowCount, m: trend.count })}</div>
+        </div>
+      </div>
+      <h4>{t("flow.trend.byQuote")}</h4>
+      <ul className="qbars">
+        {rows.map((r) => (
+          <li key={r.name}>
+            <span className="qname" translate={r.other ? undefined : "no"}>{r.name}</span>
+            <span className="qbar" aria-hidden="true"><span style={{ width: `${Math.max(2, Math.round((r.count / top) * 100))}%`, opacity: r.other ? 0.45 : 1 }} /></span>
+            <span className="qnum">{r.count}</span>
+          </li>
         ))}
-        {hours.map((h, i) => (
-          <rect key={h.t} x={r2(x(i) + 1)} y={yv(h.volumeUsd)} width={r2(bw - 2)} height={r2(pad.t + h1 - yv(h.volumeUsd))} fill="var(--accent)" opacity={i >= spike ? 0.9 : 0.45} />
-        ))}
-        <text x={pad.l} y={pad.t + 10} fontSize="11" fill="var(--muted)">{t("flow.chart.vol")}</text>
-        <line x1={pad.l} x2={W - pad.r} y1={yd(0)} y2={yd(0)} stroke="var(--line)" />
-        {[-50, 50].map((d) => (
-          <g key={d}>
-            <line x1={pad.l} x2={W - pad.r} y1={yd(d)} y2={yd(d)} stroke="var(--line)" strokeDasharray="3 3" />
-            <text x={pad.l - 6} y={yd(d) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{d > 0 ? "+" : "−"}{(Math.abs(d) / 100).toFixed(2)}%</text>
-          </g>
-        ))}
-        <text x={pad.l - 6} y={yd(0) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">0</text>
-        {hours.map((h, i) => (
-          <rect key={h.t} x={r2(x(i) + 1)} y={r2(Math.min(yd(0), yd(h.diffBps)))} width={r2(bw - 2)} height={r2(Math.abs(yd(h.diffBps) - yd(0)))} fill={h.diffBps >= 0 ? "var(--warn)" : "var(--disc)"} />
-        ))}
-        <text x={pad.l} y={pad.t + h1 + gap - 6} fontSize="11" fill="var(--muted)">{t("flow.chart.diff")}</text>
-        {hours.map((h, i) =>
-          i % 6 === 0 ? (
-            <text key={h.t} x={r2(x(i) + bw / 2)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--muted)">
-              {new Date(h.t * 1000).toISOString().slice(5, 13).replace("T", " ")}Z
-            </text>
-          ) : null,
-        )}
-      </svg>
-    </div>
+      </ul>
+      <h4>{t("flow.trend.hourly")}</h4>
+      <BarChart
+        length={nh}
+        ariaLabel={t("flow.trend.hourly")}
+        hint={t("flow.chart.hint")}
+        panels={[
+          {
+            title: t("flow.trend.axis"),
+            height: 110,
+            ticks: [{ frac: 0.85, label: String(maxHour) }, { frac: 0, label: "0" }],
+            frac: (i) => (trend.hourly[i].count / maxHour) * 0.85, // 上に題の分の余白を残す
+            fill: () => "var(--accent)",
+            opacity: (i) => (trend.hourly[i].partial ? 0.4 : 0.9),
+          },
+        ]}
+        describe={(i) => t("flow.trend.val", { time: hh(trend.hourly[i].t), n: trend.hourly[i].count }) + (trend.hourly[i].partial ? t("flow.trend.partialTag") : "")}
+        xLabel={(i) => (i % step === 0 ? axisText(trend.hourly[i].t, i) : null)}
+        table={{
+          summary: t("flow.chart.table"),
+          head: [t("flow.tb.time"), t("flow.trend.tb.n"), t("flow.trend.tb.note")],
+          rows: trend.hourly.map((h) => [hh(h.t), String(h.count), h.partial ? t("flow.trend.partial") : ""]),
+        }}
+      />
+      <p className="notes">{t("flow.trend.legend")}</p>
+    </section>
   );
 }
 
@@ -96,6 +195,7 @@ export default function FlowPage() {
   const click = (key: SortKey) => setSort((p) => (p.key === key ? { key, dir: (p.dir * -1) as 1 | -1 } : { key, dir: key === "symbol" ? 1 : -1 }));
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   useEffect(() => {
     let alive = true;
     fetch("/api/flow", { cache: "no-store" })
@@ -158,12 +258,12 @@ export default function FlowPage() {
           ) : (
             <>
               <p className="warn">{t("flow.unvetted")}</p>
-              <p className="sub">{tr(newestSummary(f.counts))}</p>
+              <Trend trend={f.trend} />
               <div className="table-wrap">
                 <table>
                   <thead><tr><th scope="col">{t("flow.col.pool")}</th><th scope="col">{t("flow.col.quoted")}</th><th scope="col">{t("flow.col.dex")}</th><th scope="col">{t("flow.col.created")}</th><th scope="col">{t("flow.col.liq")}</th><th scope="col">{t("flow.col.vol")}</th></tr></thead>
                   <tbody>
-                    {f.newest.map((p) => {
+                    {(showAll ? f.newest : f.newest.slice(0, NEWEST_SHOWN)).map((p) => {
                       const low = p.reserve < LOW_LIQUIDITY_USD;
                       return (
                         <tr key={p.address} className={low ? "dim" : undefined}>
@@ -179,6 +279,13 @@ export default function FlowPage() {
                   </tbody>
                 </table>
               </div>
+              {f.newest.length > NEWEST_SHOWN && (
+                <p>
+                  <button type="button" className="linkbtn" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+                    {showAll ? t("flow.showFewer", { n: NEWEST_SHOWN }) : t("flow.showAll", { n: f.newest.length })}
+                  </button>
+                </p>
+              )}
               <p className="notes">{t("flow.newestNote", { n: f.newest.length, m: f.counts.scanned })}</p>
             </>
           )}
