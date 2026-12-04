@@ -1,8 +1,10 @@
 // 資金の流れ: 株トークンを建値（quote）にしているプールの集計。
-// megafilter?quote_token_preset=rwa_stock を残高順に最大 5 ページ + 作成日時の新しい順に 2 ページ（5 分キャッシュ）。
+// megafilter?quote_token_preset=rwa_stock を残高順に最大 5 ページ + 作成日時の新しい順に最大 5 ページ（1 ページ 20 件 = 最大 100 件）。
+// 新しい順の 1〜2 ページは 5 分、3 ページ目以降は 10 分キャッシュ（呼び出しの増えを抑える）。
 import { cgGet } from "./coingecko";
 import { snapshotStore } from "./board";
 import { loadUniverse } from "./universe";
+import { NEWEST_MAX, newestTrend, type NewestTrend } from "./flowTrend";
 
 export type FlowPool = {
   address: string;
@@ -39,10 +41,12 @@ export type FlowStock = {
 export type Flow = {
   asOf: number;
   stocks: FlowStock[];
-  /** 作成日時の新しい順に上から NEWEST_SHOWN 件 */
+  /** 作成日時の新しい順に最大 NEWEST_MAX 件（画面は先頭 NEWEST_SHOWN 件を出し、残りは「すべて表示」） */
   newest: NewestPool[];
   /** 取れた新しい順のプールの中で数えた件数。先頭 NEWEST_PAGES ページまでなので、範囲いっぱいなら atLeast */
   counts: NewestCounts;
+  /** 取れたプールだけから数えた傾向（件数・1 時間あたり・建値の株トークン・時間ごと・合計） */
+  trend: NewestTrend;
   pages: number;
   stale: boolean;
 };
@@ -66,7 +70,10 @@ const n = (x: unknown) => {
 export type NewestPool = FlowPool & { quotedIn: string; tracked: boolean };
 export type NewestCounts = { h24: number; d7: number; atLeast24: boolean; atLeast7: boolean; /** 数えた（取れた）プールの数 */ scanned: number; /** 取れた中で一番古いものの経過秒。取れなければ null */ oldestAgeSec: number | null };
 export const NEWEST_SHOWN = 10;
-export const NEWEST_PAGES = 2;
+export const NEWEST_PAGES = 5;
+const NEWEST_PER_PAGE = 20;
+/** 新しい順の 3 ページ目以降のキャッシュ（ミリ秒）。1〜2 ページ目は 5 分 */
+const NEWEST_DEEP_TTL_MS = 10 * 60_000;
 
 /** 作成日時の新しい順に並べ、上から limit 件と、24 時間・7 日の件数を返す。作成日時が無いものは数えない。
  *  取った範囲の一番古いものがまだ期間内なら、その先にも期間内のものがありうるので atLeast */
@@ -74,7 +81,7 @@ export function newestPools(
   pools: FlowPool[],
   tickerByMint: ReadonlyMap<string, string>,
   nowSec: number,
-  limit = NEWEST_SHOWN,
+  limit = NEWEST_MAX,
 ): { newest: NewestPool[]; counts: NewestCounts } {
   const dated = pools.filter((p) => p.createdAt !== null && p.createdAt <= nowSec).sort((a, b) => (b.createdAt as number) - (a.createdAt as number));
   const within = (sec: number) => dated.filter((p) => nowSec - (p.createdAt as number) < sec).length;
@@ -191,18 +198,18 @@ export async function getFlow(nowSec = Math.floor(Date.now() / 1000)): Promise<F
     pages = page;
     if (got.length === 0) break;
   }
-  // 新しい順（作成日時の降順）。呼び出しは追加で NEWEST_PAGES 回（5 分キャッシュ）
+  // 新しい順（作成日時の降順）。呼び出しは追加で最大 NEWEST_PAGES 回（1〜2 ページ目は 5 分、3 ページ目以降は 10 分キャッシュ）
   const fresh: Item[] = [];
   for (let page = 1; page <= NEWEST_PAGES; page++) {
     const r = await cgGet<{ data?: Item[] }>(
       "/onchain/pools/megafilter",
       { networks: "solana", quote_token_preset: "rwa_stock", sort: "pool_created_at_desc", page, include: "dex" },
-      5 * 60_000,
+      page <= 2 ? 5 * 60_000 : NEWEST_DEEP_TTL_MS,
     );
     stale = stale || r.stale;
     const got = r.data.data ?? [];
     fresh.push(...got);
-    if (got.length === 0) break;
+    if (got.length < NEWEST_PER_PAGE) break; // 20 件未満なら、その先は無い（空の呼び出しを避ける）
   }
   const { snap } = await snapshotStore().get();
   const tickerByMint = new Map(uni.ledger.map((t) => [t.mint, t.ticker]));
@@ -216,5 +223,5 @@ export async function getFlow(nowSec = Math.floor(Date.now() / 1000)): Promise<F
     reasons: new Map(uni.ledger.flatMap((t) => { const s = uni.skipped.find((x) => x.ticker === t.ticker); return s ? [[t.mint, s.reason] as [string, string]] : []; })),
   });
   const { newest, counts } = newestPools(parseFlowPools(fresh), tickerByMint, nowSec);
-  return { asOf: nowSec, stocks, newest, counts, pages, stale };
+  return { asOf: nowSec, stocks, newest, counts, trend: newestTrend(newest, nowSec), pages, stale };
 }
