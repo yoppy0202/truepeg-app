@@ -1,6 +1,6 @@
 // サーバー側（lib/checks.ts・lib/band.ts・lib/fairvalue.ts）が作る英語の文の日本語訳。
 // 固定の文は完全一致、数値を含む文はパターンで訳す。当たらない文は英語のまま出る（訳していないものは報告に書く）。
-const EXACT: Record<string, string> = {
+export const EXACT: Record<string, string> = {
   "Market hours": "市場の時間",
   "Liquidity (main pool)": "流動性（メインのプール）",
   "Price freshness (last trade)": "価格の新しさ（最後の約定）",
@@ -27,6 +27,28 @@ const EXACT: Record<string, string> = {
   "few recent trades: the pool price may be out of date": "最近の約定が少なく、プール価格が古い可能性があります",
   "empty pool (onchain liquidity is under 10% of the displayed figure)": "プールが空（オンチェーンの流動性が、表示額の 10% 未満）",
   "thin pool (reserves under $50k)": "流動性が低い（$50k未満）",
+  "Reference prices are temporarily unavailable. Pool data is shown without a verdict.": "参照価格を一時的に取得できません。判定は出さず、プールのデータだけを表示します。",
+  "Reference prices are incomplete right now. Tokens without enough futures markets show Not comparable.": "いま参照価格が一部そろっていません。先物の市場が足りないトークンは「比較不可」になります。",
+  "reference prices are failing to refresh": "参照価格の更新に失敗しています",
+  "reference prices could not be refreshed": "参照価格を更新できませんでした",
+  "ledger detail could not be loaded": "RWA 一覧の詳細を読み込めませんでした",
+  "no Solana mint starting with Xs in the CoinGecko RWA ledger": "CoinGecko の RWA 一覧に、Xs で始まる Solana のミントがありません",
+  "no pool found on CoinGecko": "CoinGecko にプールが見つかりません",
+  "no USD pool": "USD 建てのプールがありません",
+  "largest USD pool has under $10k liquidity": "最大の USD プールの流動性が $10k 未満です",
+  "not on the Board": "一覧にありません",
+  "unknown token": "不明なトークンです",
+  "invalid address": "Solana のアドレスの形式ではありません",
+  "refresh failed": "更新に失敗しました",
+  "busy, try again later": "混み合っています。しばらくしてからもう一度お試しください。",
+  "side (sell|buy) and amount (1 to 1,000,000 USD) are required": "売買の別と金額（1〜1,000,000 USD）が必要です",
+  "CoinGecko's daily call limit is reached, and there is no earlier snapshot yet.": "CoinGecko の 1 日の呼び出し上限に達し、以前のスナップショットもまだありません。",
+  "Could not reach the Solana RPC. Try again in a minute.": "Solana の RPC に接続できません。1 分ほど待ってからもう一度お試しください。",
+  "Could not reach CoinGecko, and there is no earlier snapshot yet. Try again in a minute.": "CoinGecko に接続できず、以前のスナップショットもまだありません。1 分ほど待ってからもう一度お試しください。",
+  "The data source is unavailable right now. Try again in a minute.": "データの取得元がいま使えません。1 分ほど待ってからもう一度お試しください。",
+  "This token is not tracked on TruePeg.": "このトークンは TruePeg の対象ではありません。",
+  "Quote unavailable": "見積もりを取得できません",
+  "Getting a quote…": "見積もりを取得中…",
   "pool price and quote disagree": "プール価格と見積もりが食い違っています",
   "within 5 min": "5 分以内",
   "within 15 min": "15 分以内",
@@ -56,6 +78,10 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^(\d+)m ago$/, (m) => `${m[1]} 分前`],
   [/^(\d+)h ago$/, (m) => `${m[1]} 時間前`],
   [/^(\d+)d ago$/, (m) => `${m[1]} 日前`],
+  [/^(.+) is not tracked on TruePeg\.$/, (m) => `${m[1] === "That ticker" ? "そのティッカー" : m[1]} は TruePeg の対象ではありません。`],
+  [/^(.+); showing the last snapshot as of (\d\d:\d\d) UTC$/, (m) => `${dynJa(m[1])}。${m[2]} UTC のスナップショットを表示しています`],
+  [/^Solana RPC is unreachable \((.*)\): multipliers are unavailable, so per-share prices and verdicts cannot be shown$/, (m) => `Solana の RPC に接続できません（${m[1]}）。倍率を取得できないため、1 株あたりの価格と判定を表示できません`],
+  [/^Solana RPC is unreachable \((.*)\): liquidity is shown as displayed and marked unverified$/, (m) => `Solana の RPC に接続できません（${m[1]}）。流動性は表示されている額のままで、未確認の印を付けています`],
   [/^Too many requests\. Try again in (\d+) seconds\.$/, (m) => `リクエストが多すぎます。${m[1]} 秒後にもう一度お試しください。`],
 ];
 

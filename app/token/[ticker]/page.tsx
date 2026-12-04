@@ -151,10 +151,10 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
       )}
       {missing && (
         <p className="warn">
-          {missing === "This token is not tracked on TruePeg." ? t("tok.notTracked") : missing} <Link href="/">{t("common.backBoard")}</Link>
+          {tr(missing)} <Link href="/">{t("common.backBoard")}</Link>
         </p>
       )}
-      {err && <p className="bad">{t("common.failed", { e: err })}</p>}
+      {err && <p className="bad">{t("common.failed", { e: tr(err) })}</p>}
       {!d && !err && !notice && !missing && <p className="dim">{t("tok.loading")}</p>}
       {d && (
         <>

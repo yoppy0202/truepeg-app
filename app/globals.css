@@ -101,20 +101,21 @@ footer.site { max-width: 1360px; margin: 0 auto; padding: var(--s5) var(--s4) va
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
 .seg button { border: 0; border-radius: 0; min-height: var(--tap); padding: 0 var(--s3); background: transparent; color: var(--muted); font-size: var(--fs); }
 .seg button + button { border-left: 1px solid var(--line); }
-.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover:not(:disabled) { background: var(--fg); color: var(--bg); }
 
 /* 要約カード */
 .cards-row { display: flex; flex-wrap: wrap; gap: var(--s4); margin: var(--s5) 0; }
 .stat { flex: 1 1 220px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); padding: var(--s4); display: grid; gap: var(--s1); align-content: start; }
 .stat .k { color: var(--muted); font-size: var(--fs-xs); }
 .stat .v { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
+.stat .v.long { font-size: 17px; line-height: 1.35; }
 .stat .n { color: var(--muted); font-size: var(--fs-xs); }
 .stat.compact .v { font-size: 22px; }
 
 /* 絞り込みのピル・検索 */
 .filters { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s4) 0; }
 .pill { min-height: var(--tap); padding: 0 var(--s4); border: 1px solid var(--line); border-radius: var(--r-pill); background: transparent; color: var(--fg); }
-.pill[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.pill[aria-pressed="true"], button.pill[aria-pressed="true"]:hover:not(:disabled) { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .spacer { flex: 1 1 auto; }
 .search { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: var(--fs-xs); }
 .search input { width: 220px; }
@@ -137,7 +138,7 @@ td.left, th.left { text-align: left; }
 .price-dim { color: var(--muted); }
 .weak { color: var(--muted); }
 .co { display: block; color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
-.rownote { display: block; color: var(--muted); font-size: var(--fs-xs); white-space: normal; max-width: 280px; margin-top: 2px; text-align: left; }
+.rownote { display: block; flex-basis: 100%; color: var(--muted); font-size: var(--fs-xs); white-space: normal; max-width: 280px; margin-top: 2px; text-align: left; }
 
 /* チップ: 枠 1px（文字と同じ色）・地は透明・印＋言葉 */
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border-radius: var(--r-pill); border: 1px solid currentColor; background: transparent; font-size: var(--fs-xs); font-weight: 600; line-height: 1.6; white-space: nowrap; }
@@ -146,13 +147,15 @@ td.left, th.left { text-align: left; }
 .chip.discount { color: var(--disc); }
 .chip.inline { color: var(--ok); }
 .chip.na { color: var(--muted); border-color: var(--line); }
+.chip.checking { color: var(--muted); border-color: var(--line); border-style: dashed; }
+.dim-pct { color: var(--muted); }
 .chip.ok { color: var(--ok); }
 .chip.caution { color: var(--warn); }
 .chip.warning { color: var(--bad); }
 .badge { display: inline-block; padding: 0 6px; margin-left: var(--s1); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
 .badge.alert { color: var(--bad); border-color: currentColor; background: transparent; }
 .mark { margin-left: var(--s1); font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.verdict { display: inline-flex; align-items: center; gap: var(--s2); flex-wrap: wrap; justify-content: flex-end; }
+.verdict { display: inline-flex; align-items: center; gap: var(--s1) var(--s2); flex-wrap: wrap; justify-content: flex-start; max-width: 300px; }
 .verdict.weak .chip { opacity: 0.8; }
 
 .tip { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; cursor: help; }
@@ -166,6 +169,7 @@ dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
 .wb .zone { position: absolute; left: 25%; width: 50%; top: 3px; height: 10px; border-radius: 5px; background: var(--band); }
 .wb .mid { position: absolute; left: 50%; top: 1px; height: 14px; width: 2px; margin-left: -1px; background: var(--fg); opacity: 0.55; }
 .wb .dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--fg); border: 2px solid var(--card); box-sizing: content-box; margin-top: -2px; }
+.wb .dot.hollow { background: transparent; border-color: var(--muted); }
 .wb.na { border: 1px dashed var(--muted); border-radius: 8px; height: 12px; margin-top: 2px; }
 
 /* 大きな帯（Token detail）: 参照価格を中央、信頼幅を帯にして、見積もりの中央（塗りの点）とプール価格（破線の点）を置く */
@@ -250,7 +254,7 @@ details.fold > summary .dim { font-weight: 400; }
   .site-header .inner { gap: var(--s2) var(--s4); }
   .nav { gap: var(--s3); order: 3; flex-basis: 100%; }
 }
-.ext { font-size: var(--fs-xs); color: var(--muted); }
+.ext { color: var(--muted); vertical-align: -1px; margin-left: 2px; }
 .addr code { font-size: var(--fs-xs); }
 .copy { padding: 0 var(--s2); min-height: 28px; font-size: var(--fs-xs); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

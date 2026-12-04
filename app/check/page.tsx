@@ -139,12 +139,12 @@ export default function CheckPage() {
       if (n) return setHoldNotice(n); // 直前の保有の一覧はそのまま残す
       if (!r.ok) {
         setHold(null);
-        setHoldErr(j.error === "invalid address" ? t("chk.badAddr") : (j.error ?? `HTTP ${r.status}`));
+        setHoldErr(tr(j.error ?? `HTTP ${r.status}`));
       } else setHold(j);
     } catch (e) {
       setHoldErr((e as Error).message);
     }
-  }, [t]);
+  }, [tr]);
 
   useEffect(() => {
     fetch("/api/board", { cache: "no-store" })
@@ -265,7 +265,7 @@ export default function CheckPage() {
       </div>
 
       {notice && <p className="warn">{tr(notice)}</p>}
-      {err && <p className="bad">{err}</p>}
+      {err && <p className="bad">{tr(err)}</p>}
       {busy && !base && !err && <p className="dim">{t("common.loading")}</p>}
 
       {base && (

@@ -35,3 +35,37 @@ export function gapCells(r: BoardRow): { premium: string; without: string } {
   if (labelOf(r) === "Not comparable") return { premium: "—", without: "—" };
   return { premium: pct(r.deviationBps), without: r.reference ? pct(r.rawDeviationBps) : "—" };
 }
+
+/** 見積もりの確認中（Jupiter の $1,000 の見積もりを背景で取っている最中）。確認が終わるまで Premium / Discount とは言わない */
+export const isChecking = (r: BoardRow): boolean => r.quote?.state === "pending";
+
+export type SummaryChecking = Summary & { checking: number };
+
+/** 要約とピルの件数。確認中の行は Premium / Discount / In line に数えず checking に数える（All の total には含む） */
+export function summarizeChecking(rows: BoardRow[]): SummaryChecking {
+  const s: SummaryChecking = { total: rows.length, premium: 0, discount: 0, inLine: 0, notComparable: 0, checking: 0 };
+  for (const r of rows) {
+    if (isChecking(r)) {
+      s.checking++;
+      continue;
+    }
+    const l = labelOf(r);
+    if (l === "Premium") s.premium++;
+    else if (l === "Discount") s.discount++;
+    else if (l === "In line") s.inLine++;
+    else s.notComparable++;
+  }
+  return s;
+}
+
+/** 流動性の onchain 確認の進み具合。まだ読んでいない行（verifying）が 1 つでもあれば verifying = true（値を「確認中」と出す） */
+export function liquidityProgress(rows: BoardRow[]): { verifying: boolean; done: number; total: number; verified: number; empty: number } {
+  const done = rows.filter((r) => r.liquidityState !== "verifying").length;
+  return {
+    verifying: done < rows.length,
+    done,
+    total: rows.length,
+    verified: rows.filter((r) => r.liquidityState === "onchain").length,
+    empty: rows.filter((r) => r.liquidityState === "empty").length,
+  };
+}
