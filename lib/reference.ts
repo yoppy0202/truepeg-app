@@ -83,5 +83,7 @@ export async function fetchDerivativeRows(rwaIds: string[]): Promise<DerivativeR
     rows.push(...got);
     if (got.length < PER_PAGE) return rows;
   }
-  throw new Error(`derivatives: ${MAX_PAGES} ページで終わらない`);
+  // 原因の切り分け用に、取れた行数と別の行の数だけ添える（値・URL は出さない）
+  const distinct = new Set(rows.map((r) => `${r.market}|${r.rwa_id}|${r.contract_type}`)).size;
+  throw new Error(`derivatives: ${MAX_PAGES} ページで終わらない（rows ${rows.length}, distinct ${distinct}）`);
 }

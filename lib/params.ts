@@ -6,6 +6,8 @@ export const MIN_BAND_BPS = 20;
 
 /** 一覧に出す・採用プールにする最小の流動性（USD） */
 export const MIN_RESERVE_USD = 10_000;
+/** Flow の「新しいプール」で、これ未満の行は薄く表示して Low liquidity を付ける（隠さない） */
+export const LOW_LIQUIDITY_USD = 1_000;
 /** これ未満は Low liquidity */
 export const THIN_RESERVE_USD = 50_000;
 /** 1 株あたりが参照価格とこれ以上（割合）離れると Unreliable pool price */

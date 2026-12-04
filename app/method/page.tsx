@@ -59,6 +59,9 @@ export default function Method() {
       </ul>
       <p>The page shows only how many checks need attention; there is no overall score.</p>
 
+      <h2>Flow: newest pools</h2>
+      <p>The Flow page lists the 10 most recently created pools quoted in a stock token, newest first, with how long ago each was created. Rows under $1,000 of liquidity are dimmed and marked Low liquidity, not hidden. The counts above the table (created in the last 24 hours and 7 days) come from the newest pools CoinGecko lists (the newest 40 at the time of writing; the notes under the table give the number), so they read &quot;at least&quot; when that range does not reach the start of the period.</p>
+
       <h2>Check a trade: cost at your size</h2>
       <ul>
         <li><strong>Quotes</strong> come from Jupiter (Sell: token → USDC; Buy: USDC → token), one at a time. They are reference values, not guaranteed fills.</li>

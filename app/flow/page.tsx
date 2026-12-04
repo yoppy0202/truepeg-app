@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Footer, Nav } from "@/app/nav";
-import { usd } from "@/lib/format";
+import { agoText, usd } from "@/lib/format";
+import { LOW_LIQUIDITY_USD } from "@/lib/params";
 import { limitNotice } from "@/lib/limitNotice";
 import type { Flow, FlowStock } from "@/lib/flow";
 import example from "@/data/brkb_36h.json";
@@ -61,12 +62,6 @@ function Chart() {
     </div>
   );
 }
-
-const ago = (sec: number | null, now: number) => {
-  if (sec === null) return "—";
-  const m = Math.max(0, Math.round((now - sec) / 60));
-  return m >= 120 ? `${Math.floor(m / 60)}h ago` : `${m}m ago`;
-};
 
 type SortKey = "symbol" | "pools" | "reserve" | "vol24" | "ownReserve" | "ratio";
 const COLUMNS: { key: SortKey; label: string }[] = [
@@ -155,20 +150,37 @@ export default function FlowPage() {
             Top {f.pages} pages by liquidity (up to 500 pools). Sorted by turnover vs liquidity by default; click a column header to sort. Tokens are matched to CoinGecko&apos;s RWA list (issuer xStocks, mint starts with Xs). &quot;Not in CoinGecko&apos;s RWA list&quot; = a stock token we cannot confirm as genuine, so no ratio is shown; a listed xStock without a USD pool of $10k+ liquidity also shows no ratio.{f.stale && " Some pages are from an older cache."}
           </p>
 
-          <h2>Stock-quoted pools created in the last 24 hours ({f.recent.length})</h2>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Pool</th><th>DEX</th><th>Created</th><th>Liquidity</th><th>24h volume</th></tr></thead>
-              <tbody>
-                {f.recent.slice(0, 40).map((p) => (
-                  <tr key={p.address}>
-                    <td title={p.address}>{p.name}</td><td>{p.dex ?? "—"}</td><td>{ago(p.createdAt, f.asOf)}</td><td>{usd(p.reserve, 0)}</td><td>{usd(p.vol24, 0)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="notes">Only pools inside the top {f.pages} pages by liquidity; created within the last 24 hours.</p>
+          <h2>Newest stock-quoted pools</h2>
+          {f.newest.length === 0 ? (
+            <p className="dim">Could not load the newest pools right now. Try again in a minute.</p>
+          ) : (
+            <>
+              <p className="sub">
+                {f.counts.atLeast24 ? "At least " : ""}{f.counts.h24} created in the last 24 hours, {f.counts.atLeast7 ? "at least " : ""}{f.counts.d7} in the last 7 days.
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Pool</th><th>Quoted in</th><th>DEX</th><th>Created</th><th>Liquidity</th><th>24h volume</th></tr></thead>
+                  <tbody>
+                    {f.newest.map((p) => {
+                      const low = p.reserve < LOW_LIQUIDITY_USD;
+                      return (
+                        <tr key={p.address} className={low ? "dim" : undefined}>
+                          <td title={p.address}>{p.name}</td>
+                          <td>{p.tracked ? p.quotedIn : <>{p.quotedIn} <small>(not in CoinGecko&apos;s RWA list)</small></>}</td>
+                          <td>{p.dex ?? "—"}</td>
+                          <td title={p.createdAt === null ? undefined : new Date(p.createdAt * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"}>{agoText(p.createdAt, f.asOf)}</td>
+                          <td>{usd(p.reserve, 0)}{low && <span className="badge" title="Under $1,000 in the pool.">Low liquidity</span>}</td>
+                          <td>{usd(p.vol24, 0)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="notes">The {f.newest.length} most recently created pools quoted in a stock token, newest first. Counts come from the newest {f.counts.scanned} pools CoinGecko lists; &quot;at least&quot; means that range was not enough to reach the start of the period.</p>
+            </>
+          )}
         </>
       )}
 
