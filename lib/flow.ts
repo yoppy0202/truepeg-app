@@ -21,6 +21,10 @@ export type FlowStock = {
   mint: string | null;
   /** 対象（本物の xStocks）の銘柄か */
   tracked: boolean;
+  /** 詳細ページを開ける（Board の対象に入っている）か。false ならリンクを付けない */
+  listed: boolean;
+  /** 台帳にはあるが Board の対象外のときの理由（例: largest USD pool has under $10k liquidity）。それ以外は null */
+  unlistedReason: string | null;
   pools: number;
   reserve: number;
   vol24: number;
@@ -85,6 +89,8 @@ export function aggregateFlow(
   tickerByMint: ReadonlyMap<string, string>,
   ownReserveByMint: ReadonlyMap<string, number>,
   nowSec: number,
+  /** Board の対象の mint と、対象外の理由（mint ごと）。省略時は台帳にあれば対象とみなす */
+  board?: { mints: ReadonlySet<string>; reasons: ReadonlyMap<string, string> },
 ): { stocks: FlowStock[]; recent: FlowPool[] } {
   const by = new Map<string, FlowStock>();
   for (const p of pools) {
@@ -97,6 +103,8 @@ export function aggregateFlow(
         symbol: tracked ? (tickerByMint.get(p.quoteMint as string) as string) : p.quoteSymbol,
         mint: tracked ? p.quoteMint : null,
         tracked,
+        listed: tracked && (board ? board.mints.has(p.quoteMint as string) : true),
+        unlistedReason: tracked && board && !board.mints.has(p.quoteMint as string) ? (board.reasons.get(p.quoteMint as string) ?? "not on the Board") : null,
         pools: 0,
         reserve: 0,
         vol24: 0,
@@ -145,6 +153,9 @@ export async function getFlow(nowSec = Math.floor(Date.now() / 1000)): Promise<F
     const r = snap.pools[e.poolAddress]?.reserve;
     if (r) own.set(e.mint, r);
   }
-  const { stocks, recent } = aggregateFlow(parseFlowPools(items), tickerByMint, own, nowSec);
+  const { stocks, recent } = aggregateFlow(parseFlowPools(items), tickerByMint, own, nowSec, {
+    mints: new Set(uni.entries.map((e) => e.mint)),
+    reasons: new Map(uni.ledger.flatMap((t) => { const s = uni.skipped.find((x) => x.ticker === t.ticker); return s ? [[t.mint, s.reason] as [string, string]] : []; })),
+  });
   return { asOf: nowSec, stocks, recent, pages, stale };
 }

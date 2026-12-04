@@ -140,7 +140,7 @@ export default function FlowPage() {
               <tbody>
                 {stocks.map((s) => (
                   <tr key={s.mint ?? s.symbol}>
-                    <td>{s.tracked ? <a href={`/token/${encodeURIComponent(s.symbol)}`}><strong>{s.symbol}</strong></a> : <span className="dim">{s.symbol} (not in CoinGecko&apos;s RWA list)</span>}</td>
+                    <td>{s.listed ? <a href={`/token/${encodeURIComponent(s.symbol)}`}><strong>{s.symbol}</strong></a> : <span className="dim">{s.symbol} {s.tracked ? <small>(not on the Board: {s.unlistedReason})</small> : <>(not in CoinGecko&apos;s RWA list)</>}</span>}</td>
                     <td>{s.pools}</td>
                     <td>{usd(s.reserve, 0)}</td>
                     <td>{usd(s.vol24, 0)}</td>

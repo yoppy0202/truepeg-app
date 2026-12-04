@@ -112,8 +112,8 @@ describe("3 入力の検査（外れたら 400。内部の情報は出さない�
     expect((await check.GET(req("/api/check?token=FAKEx"))).status).toBe(400);
     expect((await check.GET(req("/api/check"))).status).toBe(400);
     const tok = await import("@/app/api/token/[ticker]/route");
-    expect((await tok.GET(req("/api/token/FAKEx"), { params: Promise.resolve({ ticker: "FAKEx" }) })).status).toBe(400);
-    expect((await tok.GET(req("/api/token/x"), { params: Promise.resolve({ ticker: "a".repeat(40) }) })).status).toBe(400);
+    expect((await tok.GET(req("/api/token/FAKEx"), { params: Promise.resolve({ ticker: "FAKEx" }) })).status).toBe(404); // 利用者向けの「not tracked」
+    expect((await tok.GET(req("/api/token/x"), { params: Promise.resolve({ ticker: "a".repeat(40) }) })).status).toBe(404);
   });
 
   it("/api/holdings: POST だけ。アドレスは本文で受け、不正なら 400（GET は無い）", async () => {

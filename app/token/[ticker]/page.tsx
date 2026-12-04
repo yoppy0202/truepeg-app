@@ -34,6 +34,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
   const { ticker } = use(params);
   const [d, setD] = useState<TokenDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -45,6 +46,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
         if (!alive) return;
         const n = limitNotice(r.status, j, r.headers.get("retry-after"));
         if (n) setNotice(n); // 直前の結果があれば残す
+        else if (r.status === 404) setMissing(j.error ?? "This token is not tracked on TruePeg.");
         else if (!r.ok) setErr(j.error ?? `HTTP ${r.status}`);
         else {
           setD(j);
@@ -68,8 +70,13 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
           {notice} <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>
         </p>
       )}
+      {missing && (
+        <p className="warn">
+          {missing} <a href="/">Back to the Board</a>
+        </p>
+      )}
       {err && <p className="bad">Failed to load: {err}</p>}
-      {!d && !err && !notice && <p className="dim">Loading… (sell quotes take a few seconds)</p>}
+      {!d && !err && !notice && !missing && <p className="dim">Loading… (sell quotes take a few seconds)</p>}
       {d && (
         <>
           <p className="sub" title={d.mint}>
