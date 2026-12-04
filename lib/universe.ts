@@ -133,7 +133,7 @@ const DAY = 24 * 3600_000;
 const MULTI_TOKENS = 30;
 const CONCURRENCY = 8;
 
-export type LedgerToken = { ticker: string; mint: string; rwaId: string; symbol: string };
+export type LedgerToken = { ticker: string; mint: string; rwaId: string; symbol: string; /** CoinGecko の RWA 一覧の名前（会社名など） */ name?: string };
 export type UniverseResult = {
   entries: UniverseEntry[];
   /** 台帳の xStocks のうち一覧に出さないもの（理由つき） */
@@ -171,7 +171,7 @@ type TokenMulti = { data?: TokenMultiItem[]; included?: { id?: string; attribute
 /** 銘柄の発見（台帳 → 各 mint の最大プール → 候補の全プール）。結果はキャッシュ（台帳 24h・プール 6h） */
 export async function loadUniverse(): Promise<UniverseResult> {
   let stale = false;
-  const markets = await cgGet<{ id?: string; symbol?: string }[]>("/rwas/markets", { issuer: ISSUER, per_page: 250 }, DAY);
+  const markets = await cgGet<{ id?: string; symbol?: string; name?: string }[]>("/rwas/markets", { issuer: ISSUER, per_page: 250 }, DAY);
   stale = markets.stale;
   const rwas = (Array.isArray(markets.data) ? markets.data : []).filter((r) => r.id);
 
@@ -191,7 +191,7 @@ export async function loadUniverse(): Promise<UniverseResult> {
     for (const t of found) {
       if (seen.has(t.mint)) continue;
       seen.add(t.mint);
-      ledger.push({ ticker: t.symbol, mint: t.mint, rwaId: r.id as string, symbol: r.symbol ?? "" });
+      ledger.push({ ticker: t.symbol, mint: t.mint, rwaId: r.id as string, symbol: r.symbol ?? "", name: r.name });
     }
   });
 
@@ -233,7 +233,7 @@ export async function loadUniverse(): Promise<UniverseResult> {
   for (const t of ledger) {
     const p = pickedBy.get(t.mint);
     if (p) {
-      entries.push({ ticker: t.ticker, symbol: t.symbol, rwaId: t.rwaId, mint: t.mint, poolAddress: p.address, poolName: p.name, reserve: p.reserve });
+      entries.push({ ticker: t.ticker, symbol: t.symbol, name: t.name, rwaId: t.rwaId, mint: t.mint, poolAddress: p.address, poolName: p.name, reserve: p.reserve });
     } else if (!usdMax.has(t.mint)) {
       skipped.push({ ticker: t.ticker, reason: "no pool found on CoinGecko" });
     } else if ((usdMax.get(t.mint) ?? 0) === 0) {

@@ -4,7 +4,8 @@ import { pctAbs } from "@/lib/format";
 import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, ONCHAIN_TTL_MS, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD, THRESHOLDS, UNRELIABLE_GAP } from "@/lib/params";
 
 const readme = readFileSync("README.md", "utf8");
-const method = readFileSync("app/method/page.tsx", "utf8");
+const method = readFileSync("app/method/content-en.tsx", "utf8");
+const methodJa = readFileSync("app/method/content-ja.tsx", "utf8");
 const k = (n: number) => `$${(n / 1000).toLocaleString("en-US")}k`;
 const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
 
@@ -47,7 +48,7 @@ describe("/method は数値を params から出す（文章に直書きしない
     expect(method).toContain("THIN_RESERVE_USD");
   });
   it("古い下限（0.10%）や、画面に直書きした下限が残っていない", () => {
-    for (const f of ["app/method/page.tsx", "app/page.tsx", "app/token/[ticker]/page.tsx", "README.md"]) {
+    for (const f of ["app/method/content-en.tsx", "app/method/content-ja.tsx", "app/page.tsx", "app/token/[ticker]/page.tsx", "README.md"]) {
       expect(readFileSync(f, "utf8")).not.toContain("max(0.10%");
     }
   });

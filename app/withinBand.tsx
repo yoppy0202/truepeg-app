@@ -1,0 +1,21 @@
+import { pct, pctAbs } from "@/lib/format";
+import { bandPosition } from "@/lib/withinBand";
+
+/** Within band: 幅 132px の横棒。中央に参照価格の線、中央の 50% が信頼幅の帯、点が今の位置。
+ *  位置が出せない行（Not comparable など）は破線の枠だけ。読み上げ用に role="img" と数値の aria-label を付ける。
+ *  文言は呼ぶ側が訳して渡す（label・labelNone） */
+export function WithinBand({ deviationBps, bandBps, label, labelNone }: { deviationBps: number | null; bandBps: number | null; label: string; labelNone: string }) {
+  const p = bandPosition(deviationBps, bandBps);
+  if (p === null) return <span className="wb na" role="img" aria-label={labelNone} />;
+  return (
+    <span className="wb" role="img" aria-label={label}>
+      <span className="track" />
+      <span className="zone" />
+      <span className="mid" />
+      <span className="dot" style={{ left: `${p}%` }} />
+    </span>
+  );
+}
+
+/** aria-label 用の数値（"+0.27%" と "0.52%"） */
+export const bandAria = (deviationBps: number | null, bandBps: number | null) => ({ dev: pct(deviationBps), band: pctAbs(bandBps) });

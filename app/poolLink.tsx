@@ -9,13 +9,13 @@ export function PoolLink({ address, children }: { address: string; children: Rea
   if (!href) return <>{children}</>;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" title={GECKO_LINK_TITLE}>
-      {children} <span aria-hidden="true" className="ext">↗</span>
+      {children}{" "}<span aria-hidden="true" className="ext">↗</span>
     </a>
   );
 }
 
 /** 短縮したアドレス（先頭 4…末尾 4）とコピーのボタン */
-export function CopyAddress({ address, label = "Copy address" }: { address: string; label?: string }) {
+export function CopyAddress({ address, label = "Copy address", copy = "Copy", copied = "Copied" }: { address: string; label?: string; copy?: string; copied?: string }) {
   const [done, setDone] = useState(false);
   return (
     <span className="addr">
@@ -34,7 +34,7 @@ export function CopyAddress({ address, label = "Copy address" }: { address: stri
             .catch(() => undefined);
         }}
       >
-        {done ? "Copied" : "Copy"}
+        {done ? copied : copy}
       </button>
     </span>
   );

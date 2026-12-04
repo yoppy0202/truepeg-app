@@ -35,6 +35,14 @@ export function pickExample(rows: BoardRow[]): BoardRow | null {
 export const INTRO_HEADING = "Is this tokenized stock priced right?";
 export const INTRO_SECOND = "TruePeg applies the onchain multiplier, compares with futures that trade 24/7, and tells you when a gap is too small to be real.";
 
+/** 例の文の材料（言語ごとの文は画面の辞書で組み立てる）。使える銘柄が無ければ null */
+export function introParts(rows: BoardRow[]): { ticker: string; raw: string; above: boolean; gap: string; band: string } | null {
+  const r = pickExample(rows);
+  if (!complete(r)) return null;
+  const raw = Math.abs(r.rawDeviationBps);
+  return { ticker: r.ticker, raw: raw >= 1000 ? `${(raw / 100).toFixed(1)}%` : pctAbs(raw), above: r.rawDeviationBps >= 0, gap: pctAbs(r.deviationBps), band: pctRange(r.bandBps) };
+}
+
 /** 例: "Tokenized stocks on Solana carry a multiplier for dividends and splits. Ignore it and STRCx looks 11.0% above the stock. Apply it and the gap is 0.03%." */
 export function introExample(rows: BoardRow[]): string | null {
   const r = pickExample(rows);
