@@ -1,5 +1,6 @@
 // 一覧（Board）の組み立て。
 // キャッシュ: 銘柄の発見 6h、倍率（mint の読み取り）5 分、プール価格＋先物の「同時刻の組」120 秒。
+import { redact } from "./limits";
 import { callsToday, dailyLimit } from "./coingecko";
 import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
@@ -54,7 +55,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
   try {
     infos = await mintInfos(uni.entries.map((e) => e.mint), nowSec);
   } catch (e) {
-    warnings.push(`Solana RPC is unreachable (${(e as Error).message}): multipliers are unavailable, so per-share prices and verdicts cannot be shown`);
+    warnings.push(`Solana RPC is unreachable (${redact((e as Error).message)}): multipliers are unavailable, so per-share prices and verdicts cannot be shown`);
   }
 
   // チェーン上の残高（10 分キャッシュ）。待たない: 読み取り中のプールは verifying（表示値のまま）で一覧を先に出し、読み終えたら次の更新で onchain に変わる。
@@ -66,7 +67,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     balances = await getPoolBalances(poolAddrs, now, 0);
     verifying = verifyingPools(poolAddrs);
   } catch (e) {
-    warnings.push(`Solana RPC is unreachable (${(e as Error).message}): liquidity is shown as displayed and marked unverified`);
+    warnings.push(`Solana RPC is unreachable (${redact((e as Error).message)}): liquidity is shown as displayed and marked unverified`);
   }
 
   const rows: BoardRow[] = uni.entries.map((e) => {

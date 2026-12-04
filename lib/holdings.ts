@@ -4,6 +4,7 @@
 //   RPC の jsonParsed が返す tokenAmount.uiAmount は、すでに倍率込み（= amount ÷ 10^decimals × 有効な倍率）。
 //   uiAmount にもう一度倍率を掛けると二重になる。ここでは生の amount から自分で倍率を掛け、uiAmount は使わない。
 import type { SellEstimate } from "./sellEstimate";
+import { takeGlobal } from "./limits";
 import { rpc } from "./solana";
 import type { Multiplier, Reference } from "./types";
 
@@ -89,5 +90,6 @@ export function computeHolding(a: {
 }
 
 export async function fetchTokenAccounts(owner: string): Promise<TokenAccountsResult> {
+  takeGlobal("addressRpc"); // 全利用者の合計の上限。アドレスは保存しない
   return rpc<TokenAccountsResult>("getTokenAccountsByOwner", [owner, { programId: TOKEN_2022 }, { encoding: "jsonParsed" }]);
 }

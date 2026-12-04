@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
 import { getTokenDetail } from "@/lib/detail";
+import { badRequest, errorResponse, knownTicker, limitRequest } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: Request, ctx: { params: Promise<{ ticker: string }> }) {
-  const { ticker } = await ctx.params;
+export async function GET(req: Request, ctx: { params: Promise<{ ticker: string }> }) {
+  const limited = limitRequest(req, "other");
+  if (limited) return limited;
   try {
+    const ticker = await knownTicker((await ctx.params).ticker);
+    if (!ticker) return badRequest("unknown ticker");
     const d = await getTokenDetail(ticker);
-    if (!d) return NextResponse.json({ error: "unknown ticker" }, { status: 404 });
+    if (!d) return badRequest("unknown ticker");
     return NextResponse.json(d);
   } catch (e) {
-    const msg = e instanceof Error ? e.message.replace(/https?:\/\/\S+/g, "<url>") : "error";
-    return NextResponse.json({ error: msg }, { status: 502 });
+    return errorResponse(e);
   }
 }

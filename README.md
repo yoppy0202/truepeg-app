@@ -70,6 +70,7 @@ Environment variables are read on the server only and are never sent to the brow
 | `COINGECKO_API_KEY` | CoinGecko Pro API key (sent as the `x-cg-pro-api-key` header). Required |
 | `SOLANA_RPC_URL` | Solana RPC endpoint. Defaults to the public endpoint (rate-limited) |
 | `CG_DAILY_LIMIT` | Optional. Max CoinGecko calls per UTC day. Default 3,000 in development and 6,000 in production |
+| `TRUSTED_PROXY_HOPS` | Optional. How many proxies in front of the app append to `X-Forwarded-For` (default 1). Rate limits use the client address that the last trusted proxy appended, never a value the visitor sent |
 | `COINGECKO_BASE_URL`, `JUPITER_BASE_URL` | Optional. Overrides used only to check how the screens look when a service is down |
 
 `.env.local` is git-ignored; only `.env.example` (no values) is committed. The fonts (Inter) are bundled at build time, so the running app makes no request to a font service.
@@ -97,6 +98,7 @@ Data by CoinGecko API.
 - **Multiplier from the chain.** The mint account of each xStock is read with `getMultipleAccounts` (`jsonParsed`, one call for all tokens, cached 5 minutes). The Token-2022 `scaledUiAmountConfig` extension gives `multiplier`, `newMultiplier` and `newMultiplierEffectiveTimestamp`. The effective multiplier is `newMultiplier` once its timestamp has passed, otherwise `multiplier`. A next multiplier is shown when the timestamp is in the future and the value differs, so upcoming changes are visible onchain before they take effect.
 - **Holdings of an address.** Check a trade reads Token-2022 token accounts with `getTokenAccountsByOwner`. For a scaled-UI-amount token the RPC `uiAmount` already includes the multiplier, so the displayed balance is computed from the raw `amount` (`amount ÷ 10^decimals × effective multiplier`); `uiAmount` is never multiplied again.
 - **Pool balances.** For each main pool (and each pool of $10k+ shown on a Token page) TruePeg finds the pool's vault accounts once with `getTokenAccountsByOwner` (Token and Token-2022 program, 2 calls per pool; about 70 calls for the 35 main pools, repeated every 6 hours), remembers their addresses, and from then on reads all vaults together with `getMultipleAccounts` (100 per call; 1 call per refresh, cached 10 minutes). This works where the pool account itself owns its token accounts (Orca Whirlpool, Raydium CLMM, Meteora DLMM, Byreal, PancakeSwap v3). It does not work for Meteora DAMM v2, Manifest or FluxBeam, whose pools are shown as `unverified`.
+- **Addresses are not stored.** Addresses you paste are used for one read and are not stored. The address is sent in the body of a POST (never in a URL, so it does not reach access logs), is not cached, and is not logged.
 - **No wallet connection.** TruePeg never asks you to connect a wallet. Paste an address; everything is read-only. The app has no wallet dependency and never asks for a signature or a transaction.
 
 ## Other data sources
@@ -117,6 +119,26 @@ Run it as **one long-lived Node process** (`next build` then `next start`), for 
 Set `SOLANA_RPC_URL` to a provider endpoint (the public endpoint is rate-limited) and keep the key in the host's environment variables only. `GET /api/health` returns the uptime, the time of the last snapshot, today's CoinGecko call count and limit, and the last successful RPC time. It calls neither CoinGecko nor Solana, so it is safe for health checks and uptime monitors. It never returns keys or URLs.
 
 **CoinGecko budget.** `CG_DAILY_LIMIT` defaults to 6,000 calls per UTC day in production. The key is shared with a separate forward-recording process that uses about 10,000 calls a day (planned to stop after the submission on 2026-12-15), so with a 500,000-call monthly plan the cap keeps this app to at most about 162,000 calls for the rest of December (6,000 × 27 days); with development use and the recorder the estimate is about 340,000, inside the plan. Measured cost (2026-12-04): one snapshot refresh is 10 calls; discovering tokens on a cold start is about 228 calls, then about 490 a day (the 6-hour and 24-hour caches). With nobody viewing and a monitor calling `/api/warm` every minute, a refresh happens about every 5 minutes: about 2,900 + 490 ≈ 3,400 calls a day at most (pinging less often gives fewer refreshes: a refresh needs a snapshot at least 300 seconds old). With nobody requesting at all, it costs nothing. Solana RPC at the same rate: about 430 calls a day for balances and multipliers, plus about 70 for vault discovery every 6 hours.
+
+## Security and operation
+
+**What to set when you publish.** On the host (Render: Environment), set `COINGECKO_API_KEY`, `SOLANA_RPC_URL` (a provider URL; the key is inside it), optionally `CG_DAILY_LIMIT` (default 6,000) and `TRUSTED_PROXY_HOPS`. Never use a `NEXT_PUBLIC_` variable: it would be baked into the browser bundle. Run `npm run build && npm run check:bundle`: it fails if `.next/static` or the prerendered pages contain a `CG-…` key, the variable names, or the actual values of the two variables (matches are never printed).
+
+**Rate limits (in memory, one process).** Per client IP per minute: 6 quote requests (`/api/quote`), 6 address lookups (`/api/holdings`), 60 for everything else; over the limit the API returns 429 with `Retry-After`. Across all visitors: Jupiter quotes 20 per minute and 2,000 per day, address-lookup RPC calls 30 per minute and 3,000 per day; over the limit the API answers 503 "busy, try again later". CoinGecko keeps its daily cap (`CG_DAILY_LIMIT`). One Check a trade run uses 4 quotes, so one visitor can run about one and a half checks per minute.
+
+**Client IP.** Render's documentation does not say which header carries the client address or how many hops sit in front of the service (checked 2026-12-04). TruePeg therefore reads `X-Forwarded-For` from the right (the entry the nearest proxy appended; anything the visitor typed is to its left). After deploying, confirm on the real route that one visitor lands in one bucket, and set `TRUSTED_PROXY_HOPS` if more than one proxy appends. If the header is missing everyone shares one bucket (stricter, not looser).
+
+**Errors and logs.** API errors return a short fixed sentence. URLs, keys, paths and stack traces are never returned or logged; a connection error from the RPC or CoinGecko is replaced by "unreachable" before it can carry a URL. Inputs are validated: the ticker must be in the token list, the amount 1 to 1,000,000, the side `sell` or `buy`, and the address valid base58 (400 otherwise).
+
+**Response headers.** `Content-Security-Policy` (own origin only: no external scripts, connections, fonts or images; `frame-ancestors 'none'`), `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`, `Strict-Transport-Security`. Next.js needs inline scripts, so `script-src` includes `'unsafe-inline'`.
+
+**`/api/warm`.** Safe for anyone to call: it does nothing unless the last snapshot is 300 seconds old or more, refreshes at most once per 300 seconds (60 seconds after a failure), and shares the 60 per minute per IP limit.
+
+**When the CoinGecko key expires (2026-12-31).** The hackathon key works until 2026-12-31. After that CoinGecko is expected to reject the key (the exact response is untested). While the process still holds a snapshot, the Board keeps showing it with "Refresh failed; showing the HH:MM UTC data" and nothing new. After a restart there is no snapshot and the Board shows "Failed to load". Multipliers (Solana) and Jupiter quotes still work, but Check a trade needs the snapshot. Replace the key in the environment and redeploy to recover.
+
+**How to stop it.** Suspend the service in the Render dashboard (everything stops). To stop only the CoinGecko spending, set `CG_DAILY_LIMIT=1` and redeploy (the app then shows the last snapshot until restart). If a key leaks, revoke it at the provider first, then replace it in the environment.
+
+**Dependencies.** `npm audit --omit=dev`: 0 vulnerabilities (2026-12-04).
 
 ## Limits and cautions
 
