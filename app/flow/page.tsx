@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Footer, Nav } from "@/app/nav";
 import { usd } from "@/lib/format";
+import { limitNotice } from "@/lib/limitNotice";
 import type { Flow, FlowStock } from "@/lib/flow";
 import example from "@/data/brkb_36h.json";
 
@@ -94,13 +95,16 @@ export default function FlowPage() {
   }, [f, sort]);
   const click = (key: SortKey) => setSort((p) => (p.key === key ? { key, dir: (p.dir * -1) as 1 | -1 } : { key, dir: key === "symbol" ? 1 : -1 }));
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     fetch("/api/flow", { cache: "no-store" })
       .then(async (r) => {
         const j = await r.json();
         if (!alive) return;
-        if (!r.ok) setErr(j.error ?? `HTTP ${r.status}`);
+        const n = limitNotice(r.status, j, r.headers.get("retry-after"));
+        if (n) setNotice(n);
+        else if (!r.ok) setErr(j.error ?? `HTTP ${r.status}`);
         else setF(j);
       })
       .catch((e) => alive && setErr((e as Error).message));
@@ -116,8 +120,9 @@ export default function FlowPage() {
       <p className="sub">
         Pools that are quoted in a stock token (meme / stock pairs). For each stock token: the 24-hour volume that flowed through those pools, divided by the stock token&apos;s own USD liquidity (turnover vs liquidity).
       </p>
+      {notice && <p className="warn">{notice}</p>}
       {err && <p className="bad">Failed to load: {err}</p>}
-      {!f && !err && <p className="dim">Loading… (5 pages are fetched, a few seconds)</p>}
+      {!f && !err && !notice && <p className="dim">Loading… (5 pages are fetched, a few seconds)</p>}
       {f && (
         <>
           <h2>By stock token</h2>

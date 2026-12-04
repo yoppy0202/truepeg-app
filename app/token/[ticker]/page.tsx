@@ -6,6 +6,7 @@ import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { verdictLabel } from "@/lib/band";
 import { ageLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
+import { limitNotice } from "@/lib/limitNotice";
 import { MIN_BAND_BPS } from "@/lib/params";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
@@ -32,6 +33,8 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
   const { ticker } = use(params);
   const [d, setD] = useState<TokenDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -39,14 +42,19 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
       .then(async (r) => {
         const j = await r.json();
         if (!alive) return;
-        if (!r.ok) setErr(j.error ?? `HTTP ${r.status}`);
-        else setD(j);
+        const n = limitNotice(r.status, j, r.headers.get("retry-after"));
+        if (n) setNotice(n); // 直前の結果があれば残す
+        else if (!r.ok) setErr(j.error ?? `HTTP ${r.status}`);
+        else {
+          setD(j);
+          setNotice(null);
+        }
       })
       .catch((e) => alive && setErr((e as Error).message));
     return () => {
       alive = false;
     };
-  }, [ticker]);
+  }, [ticker, attempt]);
 
   const ref = d?.reference ?? null;
   const m = d?.multiplier ?? null;
@@ -54,8 +62,13 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
     <main>
       <Nav />
       <h1>{decodeURIComponent(ticker)}</h1>
+      {notice && (
+        <p className="warn">
+          {notice} <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </p>
+      )}
       {err && <p className="bad">Failed to load: {err}</p>}
-      {!d && !err && <p className="dim">Loading… (sell quotes take a few seconds)</p>}
+      {!d && !err && !notice && <p className="dim">Loading… (sell quotes take a few seconds)</p>}
       {d && (
         <>
           <p className="sub" title={d.mint}>

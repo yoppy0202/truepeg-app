@@ -21,3 +21,5 @@ services:
         sync: false
       - key: CG_DAILY_LIMIT
         sync: false # 省略すると本番の既定 6000
+      - key: CLIENT_IP_HEADER
+        sync: false # Render では cf-connecting-ip を入れる（README の Client IP）。配置後に /api/health の client.bucket で確かめる

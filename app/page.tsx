@@ -7,6 +7,7 @@ import { Liq } from "@/app/liq";
 import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { gapCells, labelOf, splitRows, summarize } from "@/lib/boardView";
+import { limitNotice } from "@/lib/limitNotice";
 import { ageLabel, durationLabel, hhmm, pctAbs, pctRange, usd } from "@/lib/format";
 import { MIN_BAND_BPS } from "@/lib/params";
 import { INTRO_HEADING, INTRO_SECOND, introExample } from "@/lib/intro";
@@ -146,6 +147,7 @@ function Intro({ board }: { board: Board | null }) {
 export default function Page() {
   const [board, setBoard] = useState<Board | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
 
   useEffect(() => {
@@ -155,10 +157,13 @@ export default function Page() {
         const res = await fetch("/api/board", { cache: "no-store" });
         const j = await res.json();
         if (!alive) return;
-        if (!res.ok) setErr(j.error ?? `HTTP ${res.status}`);
+        const n = limitNotice(res.status, j, res.headers.get("retry-after"));
+        if (n) setNotice(n); // 直前の一覧はそのまま残す（次の更新で戻る）
+        else if (!res.ok) setErr(j.error ?? `HTTP ${res.status}`);
         else {
           setBoard(j);
           setErr(null);
+          setNotice(null);
           setNow(Date.now());
         }
       } catch (e) {
@@ -181,6 +186,7 @@ export default function Page() {
       <Nav />
       <h1>{INTRO_HEADING}</h1>
       <Intro board={board} />
+      {notice && <p className="warn">{notice}</p>}
       {err && <p className="bad">Failed to load: {err}</p>}
       {!board && !err && <p className="dim">Loading… (the first load discovers tokens and can take a few seconds)</p>}
       {board && split && sum && (
