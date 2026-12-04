@@ -8,6 +8,8 @@ export type FlowPool = {
   address: string;
   name: string;
   quoteMint: string | null;
+  /** プールの主役のトークン（名前が [invalid] のときの表示に使うミント） */
+  baseMint?: string | null;
   quoteSymbol: string;
   dex: string | null;
   reserve: number;
@@ -53,7 +55,7 @@ type Item = {
     volume_usd?: { h24?: string | number | null };
     pool_created_at?: string | null;
   };
-  relationships?: { quote_token?: { data?: { id?: string } }; dex?: { data?: { id?: string } } };
+  relationships?: { base_token?: { data?: { id?: string } }; quote_token?: { data?: { id?: string } }; dex?: { data?: { id?: string } } };
 };
 
 const n = (x: unknown) => {
@@ -114,6 +116,7 @@ export function parseFlowPools(items: Item[]): FlowPool[] {
     out.push({
       address: a.address,
       name,
+      baseMint: (d.relationships?.base_token?.data?.id ?? "").split("_").slice(1).join("_") || null,
       quoteMint: qid ? qid.split("_").slice(1).join("_") || null : null,
       quoteSymbol: name.split(" / ")[1]?.split(" ")[0] ?? "?",
       dex: d.relationships?.dex?.data?.id ?? null,

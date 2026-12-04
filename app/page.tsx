@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { VerdictChip } from "@/app/chip";
 import { Liq } from "@/app/liq";
+import { PoolLink } from "@/app/poolLink";
 import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { gapCells, labelOf, splitRows, summarize } from "@/lib/boardView";
@@ -80,7 +81,7 @@ function Row({ r, why }: { r: BoardRow; why?: boolean }) {
   return (
     <tr>
       <td title={r.mint}>
-        <Link href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></Link>
+        <Link href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></Link> <PoolLink address={r.poolAddress}><span className="sr-only">pool</span></PoolLink>
         <Flags r={r} />
       </td>
       <td><PerShare r={r} /></td>
@@ -125,7 +126,7 @@ function Cards({ rows }: { rows: BoardRow[] }) {
         <div className="card" key={r.mint}>
           <div className="top">
             <span>
-              <Link href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></Link>
+              <Link href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></Link> <PoolLink address={r.poolAddress}><span className="sr-only">pool</span></PoolLink>
               <Flags r={r} />
             </span>
             <VerdictCell r={r} />

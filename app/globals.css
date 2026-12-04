@@ -143,3 +143,7 @@ details.fold > summary .dim { font-weight: 400; }
   .checks li .dim { grid-column: 1 / -1; }
   details.not-listed ul { columns: 1; }
 }
+.ext { font-size: var(--fs-xs); color: var(--muted); }
+.addr code { font-size: var(--fs-xs); }
+.copy { padding: 0 var(--s2); font-size: var(--fs-xs); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
