@@ -53,9 +53,12 @@ export function summarizeQuote(
 }
 
 /** 見積もりの結果。out が null のときは reason に理由（insufficient liquidity = Jupiter returns no route, unavailable = network or format error） */
-export type QuoteResult = { out: number | null; reason: "insufficient liquidity" | "unavailable" | null };
+export type QuoteResult = { out: number | null; reason: "insufficient liquidity" | "unavailable" | null; why?: FailWhy };
 
-const g = globalThis as unknown as { __jup?: { chain: Promise<unknown>; cache: Map<string, { at: number; r: QuoteResult }> } };
+const g = globalThis as unknown as {
+  __jup?: { chain: Promise<unknown>; cache: Map<string, { at: number; r: QuoteResult }> };
+  __jupStats?: { calls: number; ok: number; failed: Partial<Record<FailWhy, number>>; busy: number };
+};
 const st = (g.__jup ??= { chain: Promise.resolve(), cache: new Map() });
 
 /** 売り見積もり（USDC の最小単位）。失敗・経路なしは null。同じ入力は 60 秒キャッシュ、呼び出しは全体で直列 */
@@ -68,28 +71,72 @@ export function quoteBuyRaw(mint: string, usdcRaw: number): Promise<QuoteResult>
   return quoteRaw(USDC_MINT, mint, usdcRaw);
 }
 
-/** 見積もり 1 件。同じ（入力・出力・数量）は 60 秒キャッシュ、呼び出しは全体で直列（2.2 秒あけて約 0.45 回/秒 < 0.5 回/秒） */
+/** 失敗の種別（サーバー側の記録用。URL・キー・利用者のアドレスは含めない） */
+export type FailWhy = "http 429" | "http 4xx" | "http 5xx" | "timeout" | "network" | "format" | "no route";
+
+/** この起動からの Jupiter 呼び出しの記録（/api/budget で見る。原因の特定用） */
+export const jupiterStats = (): { calls: number; ok: number; failed: Partial<Record<FailWhy, number>>; busy: number } => (g.__jupStats ??= { calls: 0, ok: 0, failed: {}, busy: 0 });
+
+/** 失敗の種別を決める。経路が無い（insufficient liquidity など）は結果であって失敗ではない */
+export function classifyFailure(status: number | null, body: { error?: string } | null, thrown: unknown): FailWhy | null {
+  if (thrown !== null && thrown !== undefined) {
+    const name = (thrown as { name?: string }).name;
+    return name === "TimeoutError" || name === "AbortError" ? "timeout" : "network";
+  }
+  if (status === null) return "network";
+  if (/insufficient liquidity|no route|could not find any route/i.test(body?.error ?? "")) return "no route";
+  if (status === 429) return "http 429";
+  if (status >= 500) return "http 5xx";
+  if (status >= 400) return "http 4xx";
+  return null;
+}
+
+/**
+ * 見積もり 1 件。同じ（入力・出力・数量）は 60 秒キャッシュ（失敗はキャッシュしない: 一時的な失敗を 1 分間そのまま返さないため）、
+ * 呼び出しは全体で直列（2.2 秒あけて約 0.45 回/秒 < 0.5 回/秒）
+ */
 export function quoteRaw(inputMint: string, outputMint: string, amountRaw: number): Promise<QuoteResult> {
   const key = `${inputMint}:${outputMint}:${amountRaw}`;
   const hit = st.cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.r);
-  takeGlobal("jupiter"); // キャッシュに無い見積もりだけ数える。全利用者の合計が上限を超えたら Busy（busy, try again later）
+  try {
+    takeGlobal("jupiter"); // キャッシュに無い見積もりだけ数える。全利用者の合計が上限を超えたら Busy（busy, try again later）
+  } catch (e) {
+    jupiterStats().busy++;
+    console.warn("[jupiter] quote refused: global limit");
+    throw e;
+  }
   const run = async (): Promise<QuoteResult> => {
-    let r: QuoteResult = { out: null, reason: "unavailable" };
+    const stats = jupiterStats();
+    stats.calls++;
+    let r: QuoteResult = { out: null, reason: "unavailable", why: "network" };
+    let status: number | null = null;
+    let body = null as { outAmount?: string; error?: string } | null;
     try {
       const res = await fetch(`${BASE}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amountRaw}`, {
         headers: { accept: "application/json" },
         cache: "no-store",
         signal: AbortSignal.timeout(10_000),
       });
-      const j = (await res.json()) as { outAmount?: string; error?: string };
-      const n = Number(j.outAmount);
+      status = res.status;
+      body = (await res.json().catch(() => null)) as typeof body;
+      const n = Number(body?.outAmount);
       if (res.ok && Number.isFinite(n) && n > 0) r = { out: n, reason: null };
-      else if (/insufficient liquidity/i.test(j.error ?? "")) r = { out: null, reason: "insufficient liquidity" };
-    } catch {
-      // 通信エラー・タイムアウトは unavailable のまま
+      else {
+        const why = body === null && res.ok ? "format" : classifyFailure(status, body, null);
+        r = why === "no route" ? { out: null, reason: "insufficient liquidity", why } : { out: null, reason: "unavailable", why: why ?? "format" };
+      }
+    } catch (e) {
+      r = { out: null, reason: "unavailable", why: classifyFailure(status, body, e) ?? "network" };
     }
-    st.cache.set(key, { at: Date.now(), r });
+    if (r.out !== null) stats.ok++;
+    else if (r.why) {
+      stats.failed[r.why] = (stats.failed[r.why] ?? 0) + 1;
+      // 失敗の種別だけを残す。URL・キー・利用者のアドレスは出さない（数量は粒度が粗く、利用者を特定しない）
+      console.warn(`[jupiter] quote ${r.why === "no route" ? "no route" : "failed"}: ${r.why}${status ? ` (status ${status})` : ""}`);
+    }
+    // 成功と「経路なし」だけキャッシュする。通信・混雑・時間切れの失敗は、次の要求でやり直せるようにキャッシュしない
+    if (r.reason !== "unavailable") st.cache.set(key, { at: Date.now(), r });
     await new Promise((done) => setTimeout(done, MIN_GAP_MS));
     return r;
   };

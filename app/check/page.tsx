@@ -8,6 +8,7 @@ import { Term } from "@/app/tip";
 import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
 import { pct, pctRange, usd } from "@/lib/format";
 import { limitNotice } from "@/lib/limitNotice";
+import { rowFromResponse, rowText } from "@/lib/quoteRow";
 import { SAMPLE_ADDRESS } from "@/lib/sample";
 import type { CheckBase } from "@/lib/check";
 import type { SizeQuote } from "@/lib/jupiter";
@@ -37,6 +38,7 @@ export default function CheckPage() {
   const [holdErr, setHoldErr] = useState<string | null>(null);
   const runId = useRef(0);
   const ran = useRef<{ side: Side; usd: number } | null>(null);
+  const ranToken = useRef("");
 
   const run = useCallback(async (t: string, s: Side, amountUsd: number) => {
     const id = ++runId.current;
@@ -48,6 +50,7 @@ export default function CheckPage() {
     const sizes = ladderSizes(amountUsd);
     setRows(sizes.map((z) => ({ ...z, state: "loading" })));
     ran.current = { side: s, usd: amountUsd };
+    ranToken.current = t;
     // 制限（429・503）に当たったとき、この実行で何も取れていなければ直前の結果に戻す。取れた分があればそれを残す
     let got = 0;
     const onLimit = (message: string) => {
@@ -80,9 +83,9 @@ export default function CheckPage() {
         const q = await fetch(`/api/quote?token=${encodeURIComponent(t)}&side=${s}&amount=${z.usd}`, { cache: "no-store" });
         const qj = await q.json();
         if (id !== runId.current) return;
-        const ln = limitNotice(q.status, qj, q.headers.get("retry-after"));
-        if (ln) return onLimit(ln);
-        const next: Row = !q.ok ? { ...z, state: "error" } : qj.ok ? { ...z, state: "ok", quote: qj.quote } : { ...z, state: qj.reason === "No route at this size" ? "none" : "error" };
+        const rr = rowFromResponse(q.status, qj, q.headers.get("retry-after"));
+        if (rr.limit) return onLimit(rr.limit);
+        const next: Row = { ...z, state: rr.state, quote: rr.quote };
         got++;
         results.set(z.usd, next);
         setRows((prev) => prev.map((p) => (p.usd === z.usd ? next : p)));
@@ -95,6 +98,32 @@ export default function CheckPage() {
       if (id === runId.current) setErr((e as Error).message);
     } finally {
       if (id === runId.current) setBusy(false);
+    }
+  }, []);
+
+  // 取れなかった行（Quote unavailable）だけを取り直す。成功した行はそのまま残す。上限（429・503）に当たったら注意を出して、行は取り直せる状態に戻す
+  const retryRow = useCallback(async (rowUsd: number) => {
+    const t = ranToken.current;
+    const s = ran.current?.side;
+    if (!t || !s) return;
+    const id = runId.current;
+    const setState = (f: (p: Row) => Row) =>
+      setRows((prev) => {
+        const next = prev.map((p) => (p.usd === rowUsd ? f(p) : p));
+        if (last.current) last.current = { ...last.current, rows: next };
+        return next;
+      });
+    setNotice(null);
+    setState((p) => ({ ...p, state: "loading", quote: undefined }));
+    try {
+      const q = await fetch(`/api/quote?token=${encodeURIComponent(t)}&side=${s}&amount=${rowUsd}`, { cache: "no-store" });
+      const qj = await q.json().catch(() => null);
+      if (id !== runId.current) return;
+      const rr = rowFromResponse(q.status, qj, q.headers.get("retry-after"));
+      if (rr.limit) setNotice(rr.limit);
+      setState((p) => ({ ...p, state: rr.state, quote: rr.quote }));
+    } catch {
+      if (id === runId.current) setState((p) => ({ ...p, state: "error", quote: undefined }));
     }
   }, []);
 
@@ -143,6 +172,7 @@ export default function CheckPage() {
 
   const amountUsd = Number(amount);
   const valid = Number.isFinite(amountUsd) && amountUsd >= 1 && amountUsd <= 1_000_000;
+  const complete = rows.length > 0 && rows.every((r) => r.state !== "loading");
   const mine = rows.find((r) => ran.current && r.usd === ran.current.usd);
   const ladder: LadderRow[] = rows.map((r) => ({ usd: r.usd, label: r.label, impactBps: r.quote?.impactBps ?? null }));
   const best = largestWithin(ladder, ran.current?.side ?? side);
@@ -290,7 +320,10 @@ export default function CheckPage() {
           ) : mine?.state === "loading" ? (
             <p className="dim">Getting a Jupiter quote…</p>
           ) : (
-            <p className="dim">{mine?.state === "none" ? "No route at this size" : "Quote unavailable"}</p>
+            <p className="dim">
+              {rowText(mine?.state ?? "error")}
+              {mine?.state === "error" && <> <button onClick={() => retryRow(mine.usd)}>Try again</button></>}
+            </p>
           )}
 
           <h2>Size ladder</h2>
@@ -311,16 +344,20 @@ export default function CheckPage() {
                         <td>{pct(r.quote.costBps)} ({usdSigned(r.quote.costUsd)})</td>
                       </>
                     ) : (
-                      <td colSpan={4} className="dim">{r.state === "loading" ? "Getting a quote…" : r.state === "none" ? "No route at this size" : "Quote unavailable"}</td>
+                      <td colSpan={4} className="dim">
+                        {rowText(r.state)}
+                        {r.state === "error" && <> <button onClick={() => retryRow(r.usd)}>Try again</button></>}
+                      </td>
                     )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {done && (
+          {complete && (
             <p>
               Largest size with price impact under {THRESHOLDS.ladderPct.toFixed(2)}%: <strong>{best === null ? "none of the sizes checked" : usd(best, 0)}</strong>
+              {rows.some((r) => r.state === "error") && <span className="dim"> (some sizes could not be quoted; try them again)</span>}
             </p>
           )}
           <p className="notes">

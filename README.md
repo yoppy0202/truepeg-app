@@ -159,7 +159,7 @@ Set `SOLANA_RPC_URL` to a provider endpoint (the public endpoint is rate-limited
 |---|---|
 | CoinGecko, or the daily call limit reached | The last snapshot, with its time ("Refresh failed; showing the HH:MM UTC data"). With no snapshot yet: "Failed to load" and the reason. Nothing is invented |
 | Solana RPC | The Board still loads. Multipliers are missing (so no per-share price or verdict) and liquidity is shown as displayed, marked `unverified`, with a warning |
-| Jupiter | Check a trade still shows the five checks; each quote reads "Quote unavailable" |
+| Jupiter | Check a trade still shows the five checks; each quote reads "Quote unavailable — try again" with a button that retries only that row (rows that worked stay). "No route at this size" is a result, not a failure: Jupiter has no route for that size |
 
 ## Project layout
 

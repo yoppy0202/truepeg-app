@@ -7,6 +7,7 @@ import { Term } from "@/app/tip";
 import { verdictLabel } from "@/lib/band";
 import { ageLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
 import { limitNotice } from "@/lib/limitNotice";
+import { NO_ROUTE_TEXT, UNAVAILABLE_TEXT } from "@/lib/quoteRow";
 import { MIN_BAND_BPS } from "@/lib/params";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
@@ -23,7 +24,7 @@ function Quote({ label, q, note, ref0 }: { label: string; q: SellQuote | null; n
           <td className={q.diffVsRefBps !== null && q.diffVsRefBps < 0 ? "bad" : ""}>{ref0 ? pct(q.diffVsRefBps) : "—"}</td>
         </>
       ) : (
-        <td colSpan={4} className="dim">Quote unavailable{note ? ` (${note})` : ""}</td>
+        <td colSpan={4} className="dim">{note === "insufficient liquidity" ? NO_ROUTE_TEXT : UNAVAILABLE_TEXT}</td>
       )}
     </tr>
   );

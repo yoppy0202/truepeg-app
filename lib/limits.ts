@@ -30,6 +30,10 @@ type Store = {
 const g = globalThis as unknown as { __guard?: Store };
 const st: Store = (g.__guard ??= { ip: new Map(), global: new Map(), lastSweep: 0 });
 
+/** 上限に当たった回数（この起動から。/api/budget で見る。原因の特定用） */
+const refused = { ip: {} as Record<string, number>, global: {} as Record<string, number> };
+export const refusedCounts = () => refused;
+
 /** テスト用: 状態を空にする */
 export function resetGuard() {
   st.ip.clear();
@@ -48,6 +52,7 @@ export function takeIp(ip: string, bucket: Bucket, now = Date.now()): Take {
   const key = `${bucket}:${ip}`;
   const hits = (st.ip.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
   if (hits.length >= IP_LIMITS[bucket]) {
+    refused.ip[bucket] = (refused.ip[bucket] ?? 0) + 1;
     st.ip.set(key, hits);
     return { ok: false, retryAfterSec: Math.max(1, Math.ceil((hits[0] + WINDOW_MS - now) / 1000)) };
   }
@@ -67,7 +72,10 @@ export function takeGlobal(name: GlobalName, now = Date.now()): void {
   }
   s.min = s.min.filter((t) => now - t < WINDOW_MS);
   st.global.set(name, s);
-  if (s.min.length >= lim.perMin || s.dayCount >= lim.perDay) throw new Busy();
+  if (s.min.length >= lim.perMin || s.dayCount >= lim.perDay) {
+    refused.global[name] = (refused.global[name] ?? 0) + 1;
+    throw new Busy();
+  }
   s.min.push(now);
   s.dayCount += 1;
 }
