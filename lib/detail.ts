@@ -2,12 +2,14 @@
 import { cgGet } from "./coingecko";
 import { judge, type Judgement } from "./band";
 import { perShare, qualityFlags } from "./fairvalue";
-import { quoteSellRaw, sellAmountRaw, summarizeQuote, type QuoteResult, type SellQuote } from "./jupiter";
+import { quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeQuote, type QuoteResult, type SellQuote } from "./jupiter";
 import { mintInfos, snapshotStore } from "./board";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { parsePool } from "./snapshot";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type LiquidityState, type TokenBalance } from "./onchain";
-import type { Multiplier, Reference } from "./types";
+import { QUOTE_CHECK_USD } from "./params";
+import { decideByQuote } from "./quoteCheck";
+import type { Multiplier, QuoteCheck, Reference } from "./types";
 
 export type PoolRow = {
   address: string;
@@ -46,6 +48,12 @@ export type TokenDetail = {
   /** 補正後の乖離（bps）とメインのプールの最後の約定の区間 */
   deviationBps: number | null;
   mainLastTrade: string | null;
+  /** プール価格での差（bps）。見積もりで置き換わる前の値 */
+  poolDeviationBps: number | null;
+  /** 実際に取引できる価格（$1,000 の Sell・Buy の見積もり、1 株あたり）。取れなければ null */
+  executable: { sell: number | null; buy: number | null; mid: number | null; midDeviationBps: number | null } | null;
+  /** outside band のとき、見積もりでの確認の結果 */
+  quoteCheck: QuoteCheck | null;
   multiplier: Multiplier | null;
   /** 売り見積もり。取れなければ null（「見積もり不可」） */
   quotes: { sell1k: SellQuote | null; sell10k: SellQuote | null; notes: { sell1k: string | null; sell10k: string | null } };
@@ -123,7 +131,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   const main = snap.pools[entry.poolAddress];
   const mainPs = perShare(main?.price ?? null, m);
   const dev = mainPs !== null && ref ? (mainPs / ref.price - 1) * 1e4 : null;
-  const flags = qualityFlags(main?.reserve ?? null, main?.tradesH1 ?? null);
+  const flags = qualityFlags(main?.reserve ?? null, main?.tradesH1 ?? null, main?.lastTrade ?? null);
   const judgement = main
     ? judge({ deviationBps: dev, reference: ref, changes: main.changes, lastTrade: main.lastTrade, thin: flags.thin, old: flags.old })
     : null;
@@ -145,6 +153,26 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     }
   }
 
+  // 実際に取引できる価格: $1,000 の Sell（上の見積もり）と Buy。1 株あたり（倍率を入れた値）。Check a trade の Size ladder の $1,000 の行と同じ見積もり
+  let executable: TokenDetail["executable"] = null;
+  if (info && m && main?.price) {
+    const rb: QuoteResult = await quoteBuyRaw(entry.mint, Math.round(QUOTE_CHECK_USD * 1e6)).catch(() => ({ out: null, reason: "unavailable" as const }));
+    const buy = rb.out === null ? null : summarizeBuy(QUOTE_CHECK_USD, rb.out, info.decimals, m, null).pricePerShare;
+    const sell = sell1k?.receivedPerShare ?? null;
+    const mid = sell !== null && buy !== null ? (sell + buy) / 2 : null;
+    executable = { sell, buy, mid, midDeviationBps: mid !== null && ref ? (mid / ref.price - 1) * 1e4 : null };
+  }
+  let shown = judgement;
+  let shownDev = dev;
+  let quoteCheck: QuoteCheck | null = null;
+  if (judgement?.verdict === "outside band" && dev !== null && ref && judgement.bandBps !== null) {
+    quoteCheck = decideByQuote(dev, judgement.bandBps, ref.price, executable?.sell ?? null, executable?.buy ?? null);
+    if (quoteCheck.state === "in-line") {
+      shown = { ...judgement, verdict: "in band" };
+      shownDev = quoteCheck.midDeviationBps;
+    } else if (quoteCheck.state === "confirmed") shownDev = quoteCheck.midDeviationBps;
+  }
+
   return {
     ticker: entry.ticker,
     mint: entry.mint,
@@ -154,8 +182,11 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     pools: rows,
     poolSpread: spreadOf(rows),
     reference: ref,
-    judgement,
-    deviationBps: dev,
+    judgement: shown,
+    deviationBps: shownDev,
+    poolDeviationBps: dev,
+    executable,
+    quoteCheck,
     mainLastTrade: main?.lastTrade ?? null,
     multiplier: m,
     quotes: { sell1k, sell10k, notes },

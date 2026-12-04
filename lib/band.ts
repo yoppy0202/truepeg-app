@@ -88,7 +88,7 @@ export function judge(i: JudgeInput): Judgement {
   const timeBps = refPart !== null && poolPart !== null ? refPart + poolPart : null;
   if (i.empty) return none("empty pool (onchain liquidity is under 10% of the displayed figure)", timeBps);
   if (i.thin) return none("thin pool (reserves under $50k)", timeBps);
-  if (i.old) return none("stale pool (no trades in the last hour)", timeBps);
+  if (i.old) return none("few recent trades: the pool price may be out of date", timeBps);
   if (timeBps === null) return none("time gap unknown", null);
   const bandBps = ref.bandBps + timeBps;
   return {

@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { QUOTE_NOTE_IN_LINE } from "@/lib/quoteNotes";
 import { Liq } from "@/app/liq";
 import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
@@ -108,6 +109,20 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             </p>
           ) : (
             <p className="dim">Not comparable</p>
+          )}
+
+          {d.executable && (
+            <p>
+              <strong>Executable price ($1,000 quote)</strong>: Sell {usd(d.executable.sell)} · Buy {usd(d.executable.buy)} per share
+              {d.executable.midDeviationBps !== null && <> · midpoint {pct(d.executable.midDeviationBps)} vs the reference</>}
+              <br />
+              <span className="dim">
+                Reference {ref ? usd(ref.price) : "—"} · pool price {ref && d.poolDeviationBps !== null ? usd(ref.price * (1 + d.poolDeviationBps / 1e4)) : "—"} per share{d.poolDeviationBps !== null && <> ({pct(d.poolDeviationBps)} vs the reference)</>}.
+                {d.quoteCheck?.state === "in-line" && <> {QUOTE_NOTE_IN_LINE}</>}
+                {d.quoteCheck?.state === "confirmed" && <> Confirmed by quote: the % above is the quote midpoint against the reference, not the pool price.</>}
+                {d.quoteCheck?.state === "unconfirmed" && <> Unconfirmed: the quotes could not confirm the pool-price gap.</>}
+              </span>
+            </p>
           )}
 
           <h2>Pools</h2>

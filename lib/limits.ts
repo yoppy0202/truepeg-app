@@ -8,10 +8,10 @@ export type Bucket = keyof typeof IP_LIMITS;
 const WINDOW_MS = 60_000;
 
 // ---- 全利用者の合計の上限（超えたら busy）----
-// Jupiter の見積もり: 20 回/分（直列の上限 約 27 回/分より低く、他の用途の余裕を残す）・2,000 回/日
+// Jupiter の見積もり: 20 回/分（直列の上限 約 27 回/分より低く、他の用途の余裕を残す）・4,000 回/日（背景の確認の分を見込んで 2,000 から引き上げ。公式の記載: キー無しは 0.5 回/秒 = 30 回/分で、日・月の上限の記載は見つからなかった）
 // アドレス照会の RPC: 30 回/分・3,000 回/日（無料枠のプロバイダ RPC の上限を使い切らないため）
 export const GLOBAL_LIMITS = {
-  jupiter: { perMin: 20, perDay: 2_000 },
+  jupiter: { perMin: 20, perDay: 4_000 },
   addressRpc: { perMin: 30, perDay: 3_000 },
 } as const;
 export type GlobalName = keyof typeof GLOBAL_LIMITS;

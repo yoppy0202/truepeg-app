@@ -2,7 +2,7 @@ import { Footer, Nav } from "@/app/nav";
 import { UNRELIABLE_GAP } from "@/lib/params";
 import { THRESHOLDS } from "@/lib/checks";
 import { pctAbs } from "@/lib/format";
-import { EMPTY_RATIO, MIN_BAND_BPS, MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD } from "@/lib/params";
+import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD } from "@/lib/params";
 import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
 
 export const metadata = { title: "How it works", description: "How TruePeg computes the reference price, the confidence range, the verdicts and the five pre-trade checks, with every threshold." };
@@ -21,7 +21,7 @@ export default function Method() {
         Tokens come from CoinGecko&apos;s RWA list (issuer xStocks, Solana mint starting with Xs). A token is shown when it has a USD-quoted pool with {k(MIN_RESERVE_USD)} or more in liquidity. Look-alike tokens are never used.
       </p>
       <p>
-        <strong>Which pool.</strong> TruePeg picks the USD pool with the most liquidity <em>among the pools that traded in the last hour</em>. If no pool traded in the last hour, it falls back to the pool with the most liquidity and the row reads Stale price. For pools with few trades, the price field can be stale; TruePeg marks them Stale price and does not judge them.
+        <strong>Which pool.</strong> TruePeg picks the USD pool with the most liquidity <em>among the pools that traded in the last hour</em>. If no pool traded in the last hour, it falls back to the pool with the most liquidity and the row reads Stale price. For pools with few trades, the price field can be stale: a pool whose last trade was more than {LAST_TRADE_MAX_MIN} minutes ago, or with fewer than {MIN_TRADES_H1} trades in the last hour, is marked Stale price and is not judged.
       </p>
       <p>
         <strong>Liquidity, checked onchain.</strong> Liquidity figures can lag for empty concentrated-liquidity pools. TruePeg reads the pool&apos;s token accounts onchain (Token and Token-2022, through Solana RPC, cached for 10 minutes) and values them as the xStock amount × the pool price plus the other side (stablecoins at $1). A verified figure is marked <code>onchain</code>, and the displayed figure stays in the tooltip. If the onchain value is under {Math.round(EMPTY_RATIO * 100)}% of the displayed figure, the pool is marked <code>Empty pool</code> and the row is Not comparable. If the accounts cannot be read, the figure stays as displayed and is marked <code>unverified</code>; nothing is estimated. Right after the server starts, the Board does not wait for this check: rows show the displayed figure marked <code>verifying…</code> and are judged by the usual rules, then switch to <code>onchain</code> (or <code>Empty pool</code>) once the accounts are read, usually within about two minutes.
@@ -42,7 +42,7 @@ export default function Method() {
       <ul>
         <li><strong>In line</strong>: the gap is smaller than the confidence range, so it may not be real.</li>
         <li><strong>Premium / Discount</strong>: the gap is outside the confidence range (above / below the reference price).</li>
-        <li><strong>Not comparable</strong>: no reference, quote age effect unknown, low liquidity (under {k(THIN_RESERVE_USD)}), an empty pool or stale price (no trade in the last hour). Nothing is estimated for these, and their Premium / Discount and Without multiplier values are not shown.</li>
+        <li><strong>Not comparable</strong>: no reference, quote age effect unknown, low liquidity (under {k(THIN_RESERVE_USD)}), an empty pool or stale price (last trade more than {LAST_TRADE_MAX_MIN} minutes ago, or fewer than {MIN_TRADES_H1} trades in the last hour). Nothing is estimated for these, and their Premium / Discount and Without multiplier values are not shown.</li>
       </ul>
       <p>
         <strong>Unreliable pool price</strong>: shown when the pool&apos;s price per share is {Math.round(UNRELIABLE_GAP * 100)}% or more away from the reference price. The pool is probably empty or stale; its price is shown in a lighter colour.
@@ -58,6 +58,9 @@ export default function Method() {
         <li><strong>Flow through this token (turnover vs liquidity)</strong>: under 1× = OK; 1× or more = Caution; 10× or more = Warning; no flow data counts as OK.</li>
       </ul>
       <p>The page shows only how many checks need attention; there is no overall score.</p>
+
+      <h2>Quote check</h2>
+      <p>A pool price can lag where you can actually trade. When a row is outside the confidence range, TruePeg checks it in the background against a ${QUOTE_CHECK_USD.toLocaleString("en-US")} Jupiter quote (Sell and Buy, price per share after the multiplier). If the midpoint of the two quotes is inside the range, the verdict is In line and the row is tagged Stale pool price. If it is outside the range in the same direction, the verdict stays Premium / Discount, marked quote-checked, and the % shown is the quote midpoint against the reference (the pool-price gap stays on the token page). If the quotes cannot be had or point the other way, the verdict is shown as before and marked unconfirmed. At most {QUOTE_CHECK_MAX_ROWS} rows per refresh (largest liquidity first), cached for {QUOTE_CHECK_TTL_MS / 60_000} minutes, at most {QUOTE_BG_PER_MIN} background quotes per minute; a Check a trade request always goes first. Rows fill in after the first response.</p>
 
       <h2>When futures prices are unavailable</h2>
       <p>If CoinGecko cannot return the futures prices for a few minutes, the Board, token pages and Check a trade still show pool prices, liquidity, multipliers and quotes. Every token is Not comparable (reference temporarily unavailable) until the next successful refresh; nothing is estimated. Retries are spaced out (1, 2, 5, then 15 minutes), and while they are, the last complete snapshot is shown with its time.</p>

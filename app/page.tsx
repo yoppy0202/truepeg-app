@@ -12,6 +12,7 @@ import { ageLabel, durationLabel, hhmm, pctAbs, pctRange, usd } from "@/lib/form
 import { MIN_BAND_BPS } from "@/lib/params";
 import { INTRO_HEADING, INTRO_SECOND, introExample } from "@/lib/intro";
 import { marketInfo } from "@/lib/fairvalue";
+import { QUOTE_NOTE_IN_LINE } from "@/lib/quoteNotes";
 import type { Board, BoardRow } from "@/lib/types";
 
 function remaining(sec: number): string {
@@ -23,7 +24,8 @@ function Flags({ r }: { r: BoardRow }) {
     <>
       {r.liquidityState === "empty" && <span className="badge alert" title="Onchain liquidity is under 10% of the displayed figure. The pool holds almost nothing.">Empty pool</span>}
       {r.thin && r.liquidityState !== "empty" && <span className="badge" title="Under $50k in the main pool. Prices here move easily and may not be tradable at size.">Low liquidity</span>}
-      {r.old && <span className="badge" title="No trade in the last hour. The price shown is the last trade, not a live quote.">Stale price</span>}
+      {r.old && <span className="badge" title="Few recent trades: the pool price may be out of date. The price shown is the last trade, not a live quote.">Stale price</span>}
+      {r.stalePoolPrice && <span className="badge" title={QUOTE_NOTE_IN_LINE}>Stale pool price</span>}
       {r.unreliable && <span className="badge alert" title="The pool's price per share is 20% or more away from the reference price.">Unreliable pool price</span>}
     </>
   );
@@ -43,9 +45,12 @@ function VerdictCell({ r }: { r: BoardRow }) {
       ? (r.why ?? undefined)
       : `Confidence ${pctRange(r.bandBps)} = max(${pctAbs(MIN_BAND_BPS)}, spread across exchanges) ${pctRange(r.exchangeBps)} + quote age effect ${pctRange(r.timeBps)}`;
   return (
-    <span className="verdict" title={tip}>
+    <span className={r.quote?.state === "unconfirmed" ? "verdict weak" : "verdict"} title={tip}>
       <VerdictChip label={label} />
       {label !== "Not comparable" && <span>{premium}</span>}
+      {r.quote?.state === "pending" && <span className="badge" title="Checking this verdict against a $1,000 Jupiter quote. It fills in shortly.">checking…</span>}
+      {(r.quote?.state === "confirmed" || r.quote?.state === "in-line") && <span className="badge" title={r.quote.state === "in-line" ? QUOTE_NOTE_IN_LINE : "Confirmed by a $1,000 Jupiter quote (Sell and Buy), not only the pool price. The % is the quote midpoint against the reference."}>quote-checked</span>}
+      {r.quote?.state === "unconfirmed" && <span className="badge" title="A $1,000 Jupiter quote could not confirm this verdict (no route, busy, or the quote points the other way).">unconfirmed</span>}
     </span>
   );
 }
