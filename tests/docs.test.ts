@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { pctAbs } from "@/lib/format";
-import { EMPTY_RATIO, MIN_BAND_BPS, MIN_RESERVE_USD, ONCHAIN_TTL_MS, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD, THRESHOLDS, UNRELIABLE_GAP } from "@/lib/params";
+import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, ONCHAIN_TTL_MS, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD, THRESHOLDS, UNRELIABLE_GAP } from "@/lib/params";
 
 const readme = readFileSync("README.md", "utf8");
 const method = readFileSync("app/method/page.tsx", "utf8");
@@ -23,6 +23,12 @@ describe("README のしきい値と式は params.ts と一致する", () => {
     ["Next multiplier の窓", `within ${THRESHOLDS.multiplierWindowSec / 60} minutes before or after its activation time`],
     ["Next multiplier の先", `activates within ${THRESHOLDS.multiplierSoonSec / 3600} hours`],
     ["Flow", `| under ${THRESHOLDS.turnoverCaution}× | ${THRESHOLDS.turnoverCaution}× or more | ${THRESHOLDS.turnoverWarning}× or more |`],
+    ["Stale price: 最後の約定", `more than ${LAST_TRADE_MAX_MIN} minutes ago`],
+    ["Stale price: 約定数", `fewer than ${MIN_TRADES_H1} trades in the last hour`],
+    ["Quote check: 額", `${usd(QUOTE_CHECK_USD)} Jupiter quote`],
+    ["Quote check: 行数", `At most ${QUOTE_CHECK_MAX_ROWS} rows per refresh`],
+    ["Quote check: キャッシュ", `cached for ${QUOTE_CHECK_TTL_MS / 60_000} minutes`],
+    ["Quote check: 背景の上限", `at most ${QUOTE_BG_PER_MIN} background quotes per minute`],
     ["Largest size", `price impact under ${THRESHOLDS.ladderPct.toFixed(2)}%`],
   ];
   for (const [name, text] of must) it(name, () => expect(readme).toContain(text));

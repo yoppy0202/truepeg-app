@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CALENDAR_VERIFIED_THROUGH, US_HOLIDAYS, deviationBps, marketState, perShare, qualityFlags } from "@/lib/fairvalue";
+import { LAST_TRADE_MAX_MIN, MIN_TRADES_H1 } from "@/lib/params";
 import { effectiveMultiplier } from "@/lib/solana";
 import type { Reference } from "@/lib/types";
 import { NFLX, STRC } from "./fixtures";
@@ -72,10 +73,17 @@ describe("薄い・古いの印", () => {
     expect(qualityFlags(49_999, 40).thin).toBe(true);
     expect(qualityFlags(50_000, 40).thin).toBe(false);
   });
-  it("直近 1 時間の約定が 0 件なら古い。約定数が不明なら付けない", () => {
+  it("約定が少ない（直近 1 時間 5 件未満）か、最後の約定が 30 分より前なら古い（Stale price）。分からなければ付けない", () => {
+    expect(MIN_TRADES_H1).toBe(5);
+    expect(LAST_TRADE_MAX_MIN).toBe(30);
     expect(qualityFlags(1e6, 0).old).toBe(true);
-    expect(qualityFlags(1e6, 1).old).toBe(false);
+    expect(qualityFlags(1e6, 4, "5m").old).toBe(true); // MCDx・PLTRx の型
+    expect(qualityFlags(1e6, 5, "5m").old).toBe(false); // 境界: 5 件は通る
+    expect(qualityFlags(1e6, 7, "30m").old).toBe(false); // 30 分以内は通る
+    expect(qualityFlags(1e6, 50, "1h").old).toBe(true); // 最後の約定が 30 分〜1 時間前
+    expect(qualityFlags(1e6, 50, "over1h").old).toBe(true);
     expect(qualityFlags(1e6, null).old).toBe(false);
+    expect(qualityFlags(1e6, 50, null).old).toBe(false);
   });
 });
 

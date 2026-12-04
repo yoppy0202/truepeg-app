@@ -100,14 +100,16 @@ export function marketInfo(nowMs: number): MarketInfo {
   return { state, label: "Market closed", opensInMin: null };
 }
 
-import { THIN_RESERVE_USD } from "./params";
+import { MIN_TRADES_H1, THIN_RESERVE_USD } from "./params";
+import type { TradeBucket } from "./band";
 export { THIN_RESERVE_USD };
 
 /** 価格の信頼度の印。印の付いた銘柄は乖離を強調しない */
-export function qualityFlags(reserveUsd: number | null, tradesH1: number | null): { thin: boolean; old: boolean } {
+export function qualityFlags(reserveUsd: number | null, tradesH1: number | null, lastTrade: TradeBucket = null): { thin: boolean; old: boolean } {
   return {
     thin: reserveUsd !== null && reserveUsd < THIN_RESERVE_USD,
-    // 約定数が分からないときは「古い」と決めつけない
-    old: tradesH1 !== null && tradesH1 === 0,
+    // 約定が少ない（直近 1 時間 MIN_TRADES_H1 件未満）か、最後の約定が LAST_TRADE_MAX_MIN 分より前なら、プール価格は古いかもしれない（Stale price）。
+    // 分からないときは「古い」と決めつけない
+    old: (tradesH1 !== null && tradesH1 < MIN_TRADES_H1) || lastTrade === "1h" || lastTrade === "over1h",
   };
 }

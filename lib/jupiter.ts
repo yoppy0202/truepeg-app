@@ -2,6 +2,7 @@
 // 現行の Swap API: GET https://api.jup.ag/swap/v2/order（キー無しで見積もり可。キー無しは約 0.5 回/秒 → 2.2 秒あけて直列に呼ぶ）。
 // 失敗したら null（呼び出し側が「見積もり不可」と出す）。値は作らない。
 import { takeGlobal } from "./limits";
+import { QUOTE_BG_PER_MIN } from "./params";
 import type { Multiplier } from "./types";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -57,9 +58,36 @@ export type QuoteResult = { out: number | null; reason: "insufficient liquidity"
 
 const g = globalThis as unknown as {
   __jup?: { chain: Promise<unknown>; cache: Map<string, { at: number; r: QuoteResult }> };
+  __jupBg?: { times: number[]; lastUserAt: number; userInflight: number };
   __jupStats?: { calls: number; ok: number; failed: Partial<Record<FailWhy, number>>; busy: number };
 };
 const st = (g.__jup ??= { chain: Promise.resolve(), cache: new Map() });
+
+// 背景の確認（一覧の判定を見積もりで確かめる）は、利用者の見積もりに道を譲る。1 分あたり QUOTE_BG_PER_MIN 回まで。全体の上限（20 回/分）は変えない
+const bg = (g.__jupBg ??= { times: [], lastUserAt: 0, userInflight: 0 });
+/** 利用者の見積もりが直近これだけの間にあったら、背景の確認はやらない */
+export const BG_YIELD_MS = 10_000;
+export function backgroundAllowed(now = Date.now(), perMin = QUOTE_BG_PER_MIN): boolean {
+  if (bg.userInflight > 0 || now - bg.lastUserAt < BG_YIELD_MS) return false;
+  bg.times = bg.times.filter((t) => now - t < 60_000);
+  return bg.times.length < perMin;
+}
+/** テスト用 */
+export const resetBackground = () => {
+  bg.times = [];
+  bg.lastUserAt = 0;
+  bg.userInflight = 0;
+};
+
+/** 背景の見積もり。道を譲る・1 分の上限・全体の上限のどれかに当たったら null（やらなかった。失敗ではない） */
+export function quoteBackground(inputMint: string, outputMint: string, amountRaw: number): Promise<QuoteResult | null> {
+  const key = `${inputMint}:${outputMint}:${amountRaw}`;
+  const hit = st.cache.get(key);
+  if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.r);
+  if (!backgroundAllowed()) return Promise.resolve(null);
+  bg.times.push(Date.now());
+  return quoteRaw(inputMint, outputMint, amountRaw, true).catch(() => null);
+}
 
 /** 売り見積もり（USDC の最小単位）。失敗・経路なしは null。同じ入力は 60 秒キャッシュ、呼び出しは全体で直列 */
 export function quoteSellRaw(mint: string, amountRaw: number): Promise<QuoteResult> {
@@ -95,7 +123,7 @@ export function classifyFailure(status: number | null, body: { error?: string } 
  * 見積もり 1 件。同じ（入力・出力・数量）は 60 秒キャッシュ（失敗はキャッシュしない: 一時的な失敗を 1 分間そのまま返さないため）、
  * 呼び出しは全体で直列（2.2 秒あけて約 0.45 回/秒 < 0.5 回/秒）
  */
-export function quoteRaw(inputMint: string, outputMint: string, amountRaw: number): Promise<QuoteResult> {
+export function quoteRaw(inputMint: string, outputMint: string, amountRaw: number, background = false): Promise<QuoteResult> {
   const key = `${inputMint}:${outputMint}:${amountRaw}`;
   const hit = st.cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.r);
@@ -105,6 +133,10 @@ export function quoteRaw(inputMint: string, outputMint: string, amountRaw: numbe
     jupiterStats().busy++;
     console.warn("[jupiter] quote refused: global limit");
     throw e;
+  }
+  if (!background) {
+    bg.lastUserAt = Date.now();
+    bg.userInflight++;
   }
   const run = async (): Promise<QuoteResult> => {
     const stats = jupiterStats();
@@ -142,6 +174,7 @@ export function quoteRaw(inputMint: string, outputMint: string, amountRaw: numbe
   };
   const p = st.chain.then(run, run);
   st.chain = p;
+  if (!background) void p.finally(() => bg.userInflight--);
   return p;
 }
 

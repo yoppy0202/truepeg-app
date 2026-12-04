@@ -38,6 +38,16 @@ export type UniverseEntry = {
   poolName: string;
 };
 
+/** 範囲外の行を Jupiter の $1,000 の Sell・Buy の見積もり（1 株あたり、倍率を入れた値）で確かめた結果。pending = 背景で確認中 */
+export type QuoteCheck = {
+  state: "pending" | "in-line" | "confirmed" | "unconfirmed";
+  sellPerShare: number | null;
+  buyPerShare: number | null;
+  midPerShare: number | null;
+  /** 見積もりの中央と参照価格の差（bps）。取れなければ null */
+  midDeviationBps: number | null;
+};
+
 export type BoardRow = {
   ticker: string;
   mint: string;
@@ -82,6 +92,12 @@ export type BoardRow = {
   /** 直近 1 時間の約定が 0 件（印。最後の約定の値が古い） */
   old: boolean;
   tradesH1: number | null;
+  /** 見積もりでの確認（outside band の行だけ。無ければ未設定） */
+  quote?: QuoteCheck | null;
+  /** プール価格での差（bps）。確認済み・In line（見積もり）のとき deviationBps は見積もりの中央での差に置き換わるので、元の値をここに残す */
+  poolDeviationBps?: number | null;
+  /** 見積もりが In line なのにプール価格が離れている（Stale pool price） */
+  stalePoolPrice?: boolean;
 };
 
 export type Board = {

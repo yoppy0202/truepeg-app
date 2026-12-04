@@ -4,6 +4,7 @@ import { redact } from "./limits";
 import { callsToday, dailyLimit } from "./coingecko";
 import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
+import { QUOTE_CHECK_MAX_ROWS, cachedCheck, decideByQuote, scheduleChecks, type CheckTarget } from "./quoteCheck";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type TokenBalance } from "./onchain";
@@ -40,6 +41,39 @@ export async function mintInfos(mints: string[], nowSec = Math.floor(Date.now() 
 /** 現在の対象銘柄の組。store は 1 つだけ作って使い回す */
 export function snapshotStore(): SnapshotStore {
   return (g.__snapStore ??= new SnapshotStore((now, opts) => fetchSnapshot(g.__entries ?? [], now, opts)));
+}
+
+/** outside band の行（約定が少ない行は判定が出ないので、ここに来るのは約定が足りている行）を、見積もりで確かめる。
+ *  流動性の大きい順に QUOTE_CHECK_MAX_ROWS 行まで。確かめた結果（キャッシュ）があれば判定に反映し、無ければ pending にして背景で取る（待たない）。
+ *  上限を超えた行は unconfirmed（判定はそのまま） */
+export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo | null>, now: number): void {
+  const outside = rows.filter((r) => r.verdict === "outside band" && r.reference && r.bandBps !== null && r.deviationBps !== null && r.poolPrice !== null && r.multiplier && infos.get(r.mint));
+  outside.sort((a, b) => (b.reserveUsd ?? 0) - (a.reserveUsd ?? 0));
+  const targets: CheckTarget[] = [];
+  outside.forEach((r, i) => {
+    const poolDev = r.deviationBps as number;
+    r.poolDeviationBps = poolDev;
+    if (i >= QUOTE_CHECK_MAX_ROWS) {
+      r.quote = { state: "unconfirmed", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
+      return;
+    }
+    const c = cachedCheck(r.ticker, now);
+    if (!c) {
+      r.quote = { state: "pending", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
+      targets.push({ ticker: r.ticker, mint: r.mint, poolPrice: r.poolPrice as number, decimals: (infos.get(r.mint) as MintInfo).decimals, multiplier: r.multiplier as NonNullable<BoardRow["multiplier"]>, reserve: r.reserveUsd ?? 0 });
+      return;
+    }
+    const q = decideByQuote(poolDev, r.bandBps as number, (r.reference as NonNullable<BoardRow["reference"]>).price, c.sell, c.buy);
+    r.quote = q;
+    if (q.state === "in-line") {
+      r.verdict = "in band";
+      r.deviationBps = q.midDeviationBps;
+      r.stalePoolPrice = true;
+    } else if (q.state === "confirmed") {
+      r.deviationBps = q.midDeviationBps;
+    }
+  });
+  scheduleChecks(targets, now);
 }
 
 export async function buildBoard(now = Date.now()): Promise<Board> {
@@ -86,7 +120,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     const ref = snap.refs[e.rwaId] ?? null;
     const ps = perShare(poolPrice, m);
     const dev = deviationBps(ps, ref);
-    const flags = qualityFlags(reserve, p?.tradesH1 ?? null);
+    const flags = qualityFlags(reserve, p?.tradesH1 ?? null, p?.lastTrade ?? null);
     const j = judge({ deviationBps: dev, reference: ref, changes: p?.changes ?? null, lastTrade: p?.lastTrade ?? null, thin: flags.thin, old: flags.old, empty: liq.state === "empty" });
     return {
       ticker: e.ticker,
@@ -117,6 +151,8 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
       tradesH1: p?.tradesH1 ?? null,
     };
   });
+
+  applyQuoteChecks(rows, infos, now);
 
   return {
     asOf: snap.asOf,

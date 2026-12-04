@@ -10,6 +10,16 @@ export const MIN_RESERVE_USD = 10_000;
 export const LOW_LIQUIDITY_USD = 1_000;
 /** これ未満は Low liquidity */
 export const THIN_RESERVE_USD = 50_000;
+/** 判定（In line / Premium / Discount）を出す条件: 採用プールの最後の約定がこの分以内、かつ直近 1 時間の約定がこの件数以上。満たさない行は Not comparable（Stale price） */
+export const LAST_TRADE_MAX_MIN = 30;
+export const MIN_TRADES_H1 = 5;
+
+/** 範囲外の行を、実際の見積もり（Jupiter）で確かめる: 見積もりの額（USD、Sell と Buy）、1 回の更新で確かめる最大の行数、結果のキャッシュ、背景の確認の 1 分あたりの上限 */
+export const QUOTE_CHECK_USD = 1_000;
+export const QUOTE_CHECK_MAX_ROWS = 6;
+export const QUOTE_CHECK_TTL_MS = 15 * 60_000;
+export const QUOTE_BG_PER_MIN = 8;
+
 /** 1 株あたりが参照価格とこれ以上（割合）離れると Unreliable pool price */
 export const UNRELIABLE_GAP = 0.2;
 
