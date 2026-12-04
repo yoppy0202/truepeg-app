@@ -1,5 +1,5 @@
 // 資金の流れ: 株トークンを建値（quote）にしているプールの集計。
-// megafilter?quote_token_preset=rwa_stock を残高順に最大 5 ページ（5 分キャッシュ）。
+// megafilter?quote_token_preset=rwa_stock を残高順に最大 5 ページ + 作成日時の新しい順に 2 ページ（5 分キャッシュ）。
 import { cgGet } from "./coingecko";
 import { snapshotStore } from "./board";
 import { loadUniverse } from "./universe";
@@ -37,7 +37,10 @@ export type FlowStock = {
 export type Flow = {
   asOf: number;
   stocks: FlowStock[];
-  recent: FlowPool[];
+  /** 作成日時の新しい順に上から NEWEST_SHOWN 件 */
+  newest: NewestPool[];
+  /** 取れた新しい順のプールの中で数えた件数。先頭 NEWEST_PAGES ページまでなので、範囲いっぱいなら atLeast */
+  counts: NewestCounts;
   pages: number;
   stale: boolean;
 };
@@ -57,6 +60,32 @@ const n = (x: unknown) => {
   const v = typeof x === "string" || typeof x === "number" ? Number(x) : NaN;
   return Number.isFinite(v) ? v : 0;
 };
+
+export type NewestPool = FlowPool & { quotedIn: string; tracked: boolean };
+export type NewestCounts = { h24: number; d7: number; atLeast24: boolean; atLeast7: boolean; /** 数えた（取れた）プールの数 */ scanned: number };
+export const NEWEST_SHOWN = 10;
+export const NEWEST_PAGES = 2;
+
+/** 作成日時の新しい順に並べ、上から limit 件と、24 時間・7 日の件数を返す。作成日時が無いものは数えない。
+ *  取った範囲の一番古いものがまだ期間内なら、その先にも期間内のものがありうるので atLeast */
+export function newestPools(
+  pools: FlowPool[],
+  tickerByMint: ReadonlyMap<string, string>,
+  nowSec: number,
+  limit = NEWEST_SHOWN,
+): { newest: NewestPool[]; counts: NewestCounts } {
+  const dated = pools.filter((p) => p.createdAt !== null && p.createdAt <= nowSec).sort((a, b) => (b.createdAt as number) - (a.createdAt as number));
+  const within = (sec: number) => dated.filter((p) => nowSec - (p.createdAt as number) < sec).length;
+  const oldest = dated.length ? (dated[dated.length - 1].createdAt as number) : null;
+  const newest = dated.slice(0, limit).map((p) => {
+    const tracked = !!p.quoteMint && tickerByMint.has(p.quoteMint);
+    return { ...p, quotedIn: tracked ? (tickerByMint.get(p.quoteMint as string) as string) : p.quoteSymbol, tracked };
+  });
+  return {
+    newest,
+    counts: { h24: within(86400), d7: within(7 * 86400), atLeast24: oldest !== null && nowSec - oldest < 86400, atLeast7: oldest !== null && nowSec - oldest < 7 * 86400, scanned: dated.length },
+  };
+}
 
 export function parseFlowPools(items: Item[]): FlowPool[] {
   const out: FlowPool[] = [];
@@ -91,7 +120,7 @@ export function aggregateFlow(
   nowSec: number,
   /** Board の対象の mint と、対象外の理由（mint ごと）。省略時は台帳にあれば対象とみなす */
   board?: { mints: ReadonlySet<string>; reasons: ReadonlyMap<string, string> },
-): { stocks: FlowStock[]; recent: FlowPool[] } {
+): { stocks: FlowStock[] } {
   const by = new Map<string, FlowStock>();
   for (const p of pools) {
     const tracked = !!p.quoteMint && tickerByMint.has(p.quoteMint);
@@ -121,10 +150,7 @@ export function aggregateFlow(
   for (const s of stocks) s.ratio = s.ownReserve && s.ownReserve > 0 ? s.vol24 / s.ownReserve : null;
   // 既定の並び: 出来高 ÷ 自身の残高の大きい順（比が出せないものは後ろ、出来高の順）
   stocks.sort((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1) || b.vol24 - a.vol24);
-  const recent = pools
-    .filter((p) => p.createdAt !== null && nowSec - p.createdAt < 24 * 3600 && nowSec - p.createdAt >= 0)
-    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-  return { stocks, recent };
+  return { stocks };
 }
 
 const PAGES = 5;
@@ -146,6 +172,19 @@ export async function getFlow(nowSec = Math.floor(Date.now() / 1000)): Promise<F
     pages = page;
     if (got.length === 0) break;
   }
+  // 新しい順（作成日時の降順）。呼び出しは追加で NEWEST_PAGES 回（5 分キャッシュ）
+  const fresh: Item[] = [];
+  for (let page = 1; page <= NEWEST_PAGES; page++) {
+    const r = await cgGet<{ data?: Item[] }>(
+      "/onchain/pools/megafilter",
+      { networks: "solana", quote_token_preset: "rwa_stock", sort: "pool_created_at_desc", page, include: "dex" },
+      5 * 60_000,
+    );
+    stale = stale || r.stale;
+    const got = r.data.data ?? [];
+    fresh.push(...got);
+    if (got.length === 0) break;
+  }
   const { snap } = await snapshotStore().get();
   const tickerByMint = new Map(uni.ledger.map((t) => [t.mint, t.ticker]));
   const own = new Map<string, number>();
@@ -153,9 +192,10 @@ export async function getFlow(nowSec = Math.floor(Date.now() / 1000)): Promise<F
     const r = snap.pools[e.poolAddress]?.reserve;
     if (r) own.set(e.mint, r);
   }
-  const { stocks, recent } = aggregateFlow(parseFlowPools(items), tickerByMint, own, nowSec, {
+  const { stocks } = aggregateFlow(parseFlowPools(items), tickerByMint, own, nowSec, {
     mints: new Set(uni.entries.map((e) => e.mint)),
     reasons: new Map(uni.ledger.flatMap((t) => { const s = uni.skipped.find((x) => x.ticker === t.ticker); return s ? [[t.mint, s.reason] as [string, string]] : []; })),
   });
-  return { asOf: nowSec, stocks, recent, pages, stale };
+  const { newest, counts } = newestPools(parseFlowPools(fresh), tickerByMint, nowSec);
+  return { asOf: nowSec, stocks, newest, counts, pages, stale };
 }

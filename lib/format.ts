@@ -34,3 +34,12 @@ export const durationLabel = (min: number) => {
   if (m >= 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
   return `${m}m`;
 };
+
+/** 経過時間: 1 時間未満は分、48 時間未満は時間、それ以上は日（「3h ago」「2d ago」）。時刻が無ければ「—」 */
+export const agoText = (sec: number | null, now: number): string => {
+  if (sec === null) return "—";
+  const m = Math.max(0, Math.round((now - sec) / 60));
+  if (m < 60) return `${m}m ago`;
+  if (m < 48 * 60) return `${Math.floor(m / 60)}h ago`;
+  return `${Math.floor(m / 1440)}d ago`;
+};
