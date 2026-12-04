@@ -3,6 +3,8 @@
 import { use, useEffect, useState } from "react";
 import { QUOTE_NOTE_IN_LINE } from "@/lib/quoteNotes";
 import { Liq } from "@/app/liq";
+import { CopyAddress, PoolLink } from "@/app/poolLink";
+import { dexName, displayPoolName } from "@/lib/poolLinks";
 import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { verdictLabel } from "@/lib/band";
@@ -129,13 +131,14 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Pool</th><th>DEX</th><th>Price (per token)</th><th><Term t="Price per share" /></th><th><Term t="Liquidity" /></th><th>24h volume</th><th><Term t="Txn (1h)" /></th></tr>
+                <tr><th>Pool</th><th>Address</th><th>DEX</th><th>Price (per token)</th><th><Term t="Price per share" /></th><th><Term t="Liquidity" /></th><th>24h volume</th><th><Term t="Txn (1h)" /></th></tr>
               </thead>
               <tbody>
                 {d.pools.map((p) => (
                   <tr key={p.address} className={p.counted ? "" : "dim"}>
-                    <td title={p.address}>{p.name}</td>
-                    <td>{p.dex ?? "—"}</td>
+                    <td><PoolLink address={p.address}>{displayPoolName(p.name, d.mint)}</PoolLink></td>
+                    <td><CopyAddress address={p.address} /></td>
+                    <td>{dexName(p.dex)}</td>
                     <td>{usd(p.price)}</td>
                     <td>{usd(p.perShare)}</td>
                     <td><Liq value={p.reserve} cg={p.cgReserve} state={p.liquidityState} /></td>

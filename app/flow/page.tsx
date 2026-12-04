@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Footer, Nav } from "@/app/nav";
+import { PoolLink } from "@/app/poolLink";
 import { agoText, usd } from "@/lib/format";
+import { dexName, displayPoolName } from "@/lib/poolLinks";
 import { LOW_LIQUIDITY_USD } from "@/lib/params";
 import { limitNotice } from "@/lib/limitNotice";
 import { newestSummary, type Flow, type FlowStock } from "@/lib/flow";
@@ -155,6 +157,7 @@ export default function FlowPage() {
             <p className="dim">Could not load the newest pools right now. Try again in a minute.</p>
           ) : (
             <>
+              <p className="warn">Newly created pools are unvetted. Names can imitate real tickers; check the mint address.</p>
               <p className="sub">{newestSummary(f.counts)}</p>
               <div className="table-wrap">
                 <table>
@@ -164,9 +167,9 @@ export default function FlowPage() {
                       const low = p.reserve < LOW_LIQUIDITY_USD;
                       return (
                         <tr key={p.address} className={low ? "dim" : undefined}>
-                          <td title={p.address}>{p.name}</td>
+                          <td title={p.address}><PoolLink address={p.address}>{displayPoolName(p.name, p.baseMint ?? null)}</PoolLink></td>
                           <td>{p.tracked ? p.quotedIn : <>{p.quotedIn} <small>(not in CoinGecko&apos;s RWA list)</small></>}</td>
-                          <td>{p.dex ?? "—"}</td>
+                          <td>{dexName(p.dex)}</td>
                           <td title={p.createdAt === null ? undefined : new Date(p.createdAt * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"}>{agoText(p.createdAt, f.asOf)}</td>
                           <td>{usd(p.reserve, 0)}{low && <span className="badge" title="Under $1,000 in the pool.">Low liquidity</span>}</td>
                           <td>{usd(p.vol24, 0)}</td>
