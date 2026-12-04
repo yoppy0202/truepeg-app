@@ -13,8 +13,10 @@ const VERDICT: Record<VerdictLabel, { cls: string; mark: string; key: Key }> = {
 };
 
 /** 判定のチップ。色だけに頼らず、言葉と小さな印（● ▲ ▼ –。見積もりで確かめた In line は ✓）を添える */
-export function VerdictChip({ label, checked = false }: { label: VerdictLabel; checked?: boolean }) {
+export function VerdictChip({ label, checked = false, checking = false }: { label: VerdictLabel; checked?: boolean; checking?: boolean }) {
   const { t } = useT();
+  // 見積もりで確かめている間は、割高・割安と強く言わない（中立の色と ⋯ の印）
+  if (checking) return <span className="chip checking" data-mark="⋯">{t("q.checkingChip")}</span>;
   const v = VERDICT[label];
   return <span className={`chip ${v.cls}`} data-mark={checked && label === "In line" ? "✓" : v.mark}>{t(v.key)}</span>;
 }

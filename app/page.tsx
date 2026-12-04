@@ -7,7 +7,7 @@ import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { TokenCell } from "@/app/tokenCell";
 import { WithinBand, bandAria } from "@/app/withinBand";
-import { gapCells, labelOf, summarize } from "@/lib/boardView";
+import { gapCells, isChecking, labelOf, liquidityProgress, summarizeChecking } from "@/lib/boardView";
 import { limitNotice } from "@/lib/limitNotice";
 import { durationLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
 import { MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N } from "@/lib/params";
@@ -18,7 +18,7 @@ import type { Key } from "@/lib/i18n";
 import type { Board, BoardRow } from "@/lib/types";
 
 type T = ReturnType<typeof useT>;
-type Filter = "all" | VerdictLabel;
+type Filter = "all" | "checking" | VerdictLabel;
 const FILTERS: { id: Filter; key: Key }[] = [
   { id: "all", key: "board.f.all" },
   { id: "In line", key: "v.inline" },
@@ -67,8 +67,7 @@ function VerdictCell({ r, tt }: { r: BoardRow; tt: T }) {
   const note = rowNote(r, tt);
   return (
     <span className={r.quote?.state === "unconfirmed" ? "verdict weak" : "verdict"} title={label === "Not comparable" ? d(r.why) : undefined}>
-      <VerdictChip label={label} checked={checked} />
-      {r.quote?.state === "pending" && <span className="badge" title={t("q.checking.tip")}>{t("q.checking")}</span>}
+      <VerdictChip label={label} checked={checked} checking={isChecking(r)} />
       {checked && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{t("q.checked")}</span>}
       {r.quote?.state === "unconfirmed" && <span className="badge" title={t("q.unconfirmed.tip")}>{t("q.unconfirmed")}</span>}
       {note && <span className="rownote">{note}</span>}
@@ -80,7 +79,7 @@ function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
   const nc = labelOf(r) === "Not comparable";
   const a = bandAria(r.deviationBps, r.bandBps);
   const inside = labelOf(r) === "In line";
-  return <WithinBand deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
+  return <WithinBand hollow={isChecking(r)} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
 }
 
 function PerShare({ r, t }: { r: BoardRow; t: T["t"] }) {
@@ -93,9 +92,9 @@ function VsCell({ r }: { r: BoardRow }) {
   const { premium } = gapCells(r);
   if (labelOf(r) === "Not comparable") return <span className="dim">—</span>;
   return (
-    <>
+    <span className={isChecking(r) ? "dim-pct" : undefined}>
       <span>{premium}</span> <span className="dim">{pctRange(r.bandBps)}</span>
-    </>
+    </span>
   );
 }
 
@@ -173,7 +172,7 @@ function Stat({ k, v, n }: { k: string; v: string; n: string }) {
   return (
     <div className="stat">
       <div className="k">{k}</div>
-      <div className="v">{v}</div>
+      <div className={v.length > 16 ? "v long" : "v"}>{v}</div>
       <div className="n">{n}</div>
     </div>
   );
@@ -183,8 +182,7 @@ function Stat({ k, v, n }: { k: string; v: string; n: string }) {
 function Summary({ board, now, tt }: { board: Board; now: number | null; tt: T }) {
   const { t, d } = tt;
   const rows = board.rows;
-  const verified = rows.filter((r) => r.liquidityState === "onchain").length;
-  const empty = rows.filter((r) => r.liquidityState === "empty").length;
+  const lp = liquidityProgress(rows);
   // 参照に使った市場の数: 各行の内訳の数のうち最も多いもの（ふつうは REF_TOP_N）
   const counts = rows.map((r) => r.reference?.components.length ?? 0).filter((n) => n > 0);
   const venues = counts.length ? Math.max(...counts) : REF_TOP_N;
@@ -193,7 +191,12 @@ function Summary({ board, now, tt }: { board: Board; now: number | null; tt: T }
     <div className="cards-row" aria-label="Summary">
       <Stat k={t("board.card.tokens")} v={String(rows.length)} n={t("board.card.tokens.n", { min: `$${MIN_RESERVE_USD / 1000}k` })} />
       <Stat k={t("board.card.ref")} v={t(venues === 1 ? "board.card.ref.v1" : "board.card.ref.v", { n: venues })} n={t("board.card.ref.n", { min: REF_FRESH_MIN })} />
-      <Stat k={t("board.card.liq")} v={t("board.card.liq.v", { n: verified, m: rows.length })} n={empty > 0 ? t("board.card.liq.n", { k: empty }) : t("board.card.liq.n0")} />
+      {/* まだ読んでいない行がある間は、結論（空のプールは無い、など）を書かない */}
+      <Stat
+        k={t("board.card.liq")}
+        v={lp.verifying ? t("board.card.liq.verifying", { n: lp.done, m: lp.total }) : t("board.card.liq.v", { n: lp.verified, m: lp.total })}
+        n={lp.verifying ? t("board.card.liq.reading") : lp.empty > 0 ? t("board.card.liq.n", { k: lp.empty }) : t("board.card.liq.n0")}
+      />
       <Stat
         k={t("board.card.mkt")}
         v={mi ? d(mi.label) : "…"}
@@ -241,29 +244,29 @@ export default function Page() {
     };
   }, []);
 
-  const sum = board ? summarize(board.rows) : null;
+  const sum = board ? summarizeChecking(board.rows) : null;
   const shown = useMemo(() => {
     if (!board) return [];
     const needle = q.trim().toLowerCase();
-    return ordered(board.rows).filter((r) => (filter === "all" || labelOf(r) === filter) && (!needle || r.ticker.toLowerCase().includes(needle) || (r.name ?? "").toLowerCase().includes(needle)));
+    return ordered(board.rows).filter((r) => (filter === "all" || (filter === "checking" ? isChecking(r) : !isChecking(r) && labelOf(r) === filter)) && (!needle || r.ticker.toLowerCase().includes(needle) || (r.name ?? "").toLowerCase().includes(needle)));
   }, [board, filter, q]);
-  const count = (id: Filter) => (!sum ? 0 : id === "all" ? sum.total : id === "In line" ? sum.inLine : id === "Premium" ? sum.premium : id === "Discount" ? sum.discount : sum.notComparable);
+  const count = (id: Filter) => (!sum ? 0 : id === "all" ? sum.total : id === "checking" ? sum.checking : id === "In line" ? sum.inLine : id === "Premium" ? sum.premium : id === "Discount" ? sum.discount : sum.notComparable);
   const ex = board ? introParts(board.rows) : null;
   return (
     <main>
       <h1>{t("board.title")}</h1>
       <p className="lead">{t("board.sub")}</p>
       {notice && <p className="warn">{tt.d(notice)}</p>}
-      {err && <p className="bad">{t("common.failed", { e: err })}</p>}
+      {err && <p className="bad">{t("common.failed", { e: tt.d(err) })}</p>}
       {!board && !err && <p className="dim">{t("board.loading")}</p>}
       {board && sum && (
         <>
           <Summary board={board} now={now} tt={tt} />
           {board.stale && <p className="warn">{t("board.stale", { t: hhmm(board.asOf) })}</p>}
-          {board.warnings.map((w) => <p className="warn" key={w}>{w}</p>)}
+          {board.warnings.map((w) => <p className="warn" key={w}>{tt.d(w)}</p>)}
 
           <div className="filters" role="group" aria-label={t("board.filter")}>
-            {FILTERS.map((f) => (
+            {[...FILTERS, ...(sum.checking > 0 ? [{ id: "checking" as Filter, key: "board.f.checking" as Key }] : [])].map((f) => (
               <button key={f.id} type="button" className="pill" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
                 {t(f.key)} <span className="dim" style={{ color: "inherit", opacity: 0.75 }}>{count(f.id)}</span>
               </button>
@@ -294,7 +297,7 @@ export default function Page() {
           {board.notListed.length > 0 && (
             <details className="not-listed">
               <summary>{t("board.notListed", { n: board.notListed.length, m: board.ledgerCount })}</summary>
-              <ul>{board.notListed.map((n) => <li key={n.ticker + n.reason}>{n.ticker}: {n.reason}</li>)}</ul>
+              <ul>{board.notListed.map((n) => <li key={n.ticker + n.reason}>{n.ticker}: {tt.d(n.reason)}</li>)}</ul>
             </details>
           )}
           <p className="more">

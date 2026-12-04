@@ -118,7 +118,7 @@ export default function FlowPage() {
       <h1>{t("flow.title")}</h1>
       <p className="lead">{t("flow.sub")}</p>
       {notice && <p className="warn">{tr(notice)}</p>}
-      {err && <p className="bad">{t("common.failed", { e: err })}</p>}
+      {err && <p className="bad">{t("common.failed", { e: tr(err) })}</p>}
       {!f && !err && !notice && <p className="dim">{t("flow.loading")}</p>}
       {f && (
         <>
@@ -137,7 +137,7 @@ export default function FlowPage() {
               <tbody>
                 {stocks.map((s) => (
                   <tr key={s.mint ?? s.symbol}>
-                    <td>{s.listed ? <a href={`/token/${encodeURIComponent(s.symbol)}`} translate="no"><strong>{s.symbol}</strong></a> : <span className="dim"><span translate="no">{s.symbol}</span> {s.tracked ? <small>{t("flow.notOnBoard", { r: s.unlistedReason ?? "" })}</small> : <>{t("flow.notRwa")}</>}</span>}</td>
+                    <td>{s.listed ? <a href={`/token/${encodeURIComponent(s.symbol)}`} translate="no"><strong>{s.symbol}</strong></a> : <span className="dim"><span translate="no">{s.symbol}</span> {s.tracked ? <small>{t("flow.notOnBoard", { r: tr(s.unlistedReason ?? "") })}</small> : <>{t("flow.notRwa")}</>}</span>}</td>
                     <td>{s.pools}</td>
                     <td>{usd(s.reserve, 0)}</td>
                     <td>{usd(s.vol24, 0)}</td>

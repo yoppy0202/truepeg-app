@@ -21,7 +21,9 @@ describe("プールへのリンク（確認用: GeckoTerminal。売買の画面�
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain('title="View this pool on GeckoTerminal"');
-    expect(html).toContain("↗");
+    expect(html).toContain("<svg");
+    expect(html).toContain("aria-hidden=\"true\"");
+    expect(html).not.toContain("↗");
     expect(html).toContain("SPY / USDC");
   });
   it("アドレスが不正なら、リンクにせず文字だけ出す", () => {
