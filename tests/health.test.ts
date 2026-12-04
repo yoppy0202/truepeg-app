@@ -44,10 +44,10 @@ describe("/api/health の中身（外部を呼ばない・キーや URL を出�
 
 describe("1 日の呼び出し上限の既定", () => {
   afterEach(() => vi.unstubAllEnvs());
-  it("本番は 12,000、開発は 3,000。CG_DAILY_LIMIT で上書き", () => {
+  it("本番は 6,000、開発は 3,000。CG_DAILY_LIMIT で上書き", () => {
     vi.stubEnv("CG_DAILY_LIMIT", "");
     vi.stubEnv("NODE_ENV", "production");
-    expect(dailyLimit()).toBe(12_000);
+    expect(dailyLimit()).toBe(6_000);
     vi.stubEnv("NODE_ENV", "development");
     expect(dailyLimit()).toBe(3_000);
     vi.stubEnv("CG_DAILY_LIMIT", "500");
