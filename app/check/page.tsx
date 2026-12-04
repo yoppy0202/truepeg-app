@@ -48,7 +48,7 @@ export default function CheckPage() {
       const j = await r.json();
       if (id !== runId.current) return;
       if (!r.ok) {
-        setErr(j.error ?? `HTTP ${r.status}`);
+        setErr(j.error ?? `HTTP ${r.status}`); // 429 は「Too many requests. Try again in N s.」
         setRows([]);
         return;
       }
@@ -59,6 +59,11 @@ export default function CheckPage() {
         const q = await fetch(`/api/quote?token=${encodeURIComponent(t)}&side=${s}&amount=${z.usd}`, { cache: "no-store" });
         const qj = await q.json();
         if (id !== runId.current) return;
+        if (q.status === 429 || q.status === 503) {
+          setErr(qj.error ?? "Busy, try again later");
+          setRows((prev) => prev.map((p) => (p.state === "loading" ? { ...p, state: "error" } : p)));
+          return;
+        }
         const next: Row = !q.ok ? { ...z, state: "error" } : qj.ok ? { ...z, state: "ok", quote: qj.quote } : { ...z, state: qj.reason === "No route at this size" ? "none" : "error" };
         setRows((prev) => prev.map((p) => (p.usd === z.usd ? next : p)));
       }
@@ -74,7 +79,8 @@ export default function CheckPage() {
     setHoldErr(null);
     setHold(null);
     try {
-      const r = await fetch(`/api/holdings?address=${encodeURIComponent(a)}&quotes=0`, { cache: "no-store" });
+      // アドレスは URL に入れず POST の本文で送る（アクセスログに残さない）。サーバーは保存しない
+      const r = await fetch("/api/holdings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: a, quotes: false }), cache: "no-store" });
       const j = await r.json();
       if (!r.ok) setHoldErr(j.error === "invalid address" ? "That does not look like a Solana address" : (j.error ?? `HTTP ${r.status}`));
       else setHold(j);
@@ -109,7 +115,7 @@ export default function CheckPage() {
   }, [run, lookWallet]);
 
   const amountUsd = Number(amount);
-  const valid = Number.isFinite(amountUsd) && amountUsd >= 1 && amountUsd <= 10_000_000;
+  const valid = Number.isFinite(amountUsd) && amountUsd >= 1 && amountUsd <= 1_000_000;
   const mine = rows.find((r) => ran.current && r.usd === ran.current.usd);
   const ladder: LadderRow[] = rows.map((r) => ({ usd: r.usd, label: r.label, impactBps: r.quote?.impactBps ?? null }));
   const best = largestWithin(ladder, ran.current?.side ?? side);
@@ -149,6 +155,7 @@ export default function CheckPage() {
           <button disabled={!addr.trim()} onClick={() => lookWallet(addr.trim())}>Show holdings</button>
           <button onClick={() => { setAddr(SAMPLE_ADDRESS.address); lookWallet(SAMPLE_ADDRESS.address); }}>Try the sample</button>
         </div>
+        <p className="notes">Addresses you paste are used for one read and are not stored.</p>
         <p className="notes">Sample = {SAMPLE_ADDRESS.label}</p>
         {holdErr && <p className="bad">{holdErr}</p>}
         {hold && (hold.holdings.length === 0 ? (

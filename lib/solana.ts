@@ -1,4 +1,5 @@
 // Solana RPC: mint のアカウントから Token-2022 の scaledUiAmountConfig を読む。
+import { redact } from "./limits";
 import type { Multiplier } from "./types";
 
 const num = (x: unknown): number | null => {
@@ -48,15 +49,21 @@ const rg = globalThis as unknown as { __rpcOkAt?: number };
 export const rpcLastOkMs = (): number | null => rg.__rpcOkAt ?? null;
 
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
-  const res = await fetch(rpcUrl(), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(rpcUrl(), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      cache: "no-store",
+    });
+  } catch {
+    // 通信エラーの原因（cause）には URL（= キー）が入りうる。握って、URL を含まない文言に置き換える
+    throw new Error("Solana RPC unreachable");
+  }
   if (!res.ok) throw new Error(`Solana RPC ${res.status}`);
-  const j = (await res.json()) as { result?: T; error?: { message?: string } };
-  if (j.error || j.result === undefined) throw new Error(`Solana RPC: ${j.error?.message ?? "empty"}`);
+  const j = (await res.json().catch(() => ({}))) as { result?: T; error?: { message?: string } };
+  if (j.error || j.result === undefined) throw new Error(`Solana RPC: ${redact(j.error?.message ?? "empty")}`);
   rg.__rpcOkAt = Date.now();
   return j.result;
 }

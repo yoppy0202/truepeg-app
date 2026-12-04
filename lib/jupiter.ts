@@ -1,6 +1,7 @@
 // Jupiter の売り見積もり（出口コストの表示だけに使う）。
 // 現行の Swap API: GET https://api.jup.ag/swap/v2/order（キー無しで見積もり可。キー無しは約 0.5 回/秒 → 2.2 秒あけて直列に呼ぶ）。
 // 失敗したら null（呼び出し側が「見積もり不可」と出す）。値は作らない。
+import { takeGlobal } from "./limits";
 import type { Multiplier } from "./types";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -72,6 +73,7 @@ export function quoteRaw(inputMint: string, outputMint: string, amountRaw: numbe
   const key = `${inputMint}:${outputMint}:${amountRaw}`;
   const hit = st.cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.r);
+  takeGlobal("jupiter"); // キャッシュに無い見積もりだけ数える。全利用者の合計が上限を超えたら Busy（busy, try again later）
   const run = async (): Promise<QuoteResult> => {
     let r: QuoteResult = { out: null, reason: "unavailable" };
     try {

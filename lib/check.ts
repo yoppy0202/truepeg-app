@@ -16,7 +16,7 @@ import { quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeSell, 
 import type { BoardRow } from "./types";
 
 export type Side = "sell" | "buy";
-export const MAX_USD = 10_000_000;
+export const MAX_USD = 1_000_000;
 
 export function parseSize(sideRaw: string | null, amountRaw: string | null): { side: Side; usd: number } | null {
   const side = sideRaw === "sell" || sideRaw === "buy" ? sideRaw : null;

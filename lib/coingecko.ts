@@ -41,7 +41,7 @@ function rollDay() {
 
 function key(): string {
   const k = (process.env.COINGECKO_API_KEY ?? "").trim();
-  if (!k) throw new Error("COINGECKO_API_KEY is not set (.env.local)");
+  if (!k) throw new Error("CoinGecko API key is not set");
   return k;
 }
 
@@ -51,10 +51,15 @@ async function fetchOnce(url: string, retries = 3): Promise<unknown> {
   rollDay();
   if (state.calls >= dailyLimit()) throw new BudgetExceeded(`daily limit ${dailyLimit()} reached`);
   state.calls += 1;
-  const res = await fetch(url, {
-    headers: { "x-cg-pro-api-key": key(), accept: "application/json" },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { "x-cg-pro-api-key": key(), accept: "application/json" },
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error("CoinGecko unreachable"); // 通信エラーの原因には URL が入りうるので握って置き換える
+  }
   if (res.status === 429 && retries > 0) {
     const wait = Number(res.headers.get("retry-after"));
     await sleep((Number.isFinite(wait) && wait > 0 ? wait : 5) * 1000);

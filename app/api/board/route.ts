@@ -1,20 +1,16 @@
 import { NextResponse } from "next/server";
 import { buildBoard } from "@/lib/board";
+import { errorResponse, limitRequest } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const limited = limitRequest(req, "other");
+  if (limited) return limited;
   try {
     return NextResponse.json(await buildBoard());
   } catch (e) {
-    // キーや URL をそのまま返さない
-    const raw = e instanceof Error ? e.message.replace(/https?:\/\/\S+/g, "<url>") : "error";
-    // 最後の組がまだ無いときの説明（値は作らない）
-    const msg = /fetch failed|CoinGecko 5\d\d/.test(raw)
-      ? "Could not reach CoinGecko, and there is no earlier snapshot yet. Try again in a minute."
-      : /daily limit/.test(raw)
-        ? "CoinGecko's daily call limit is reached, and there is no earlier snapshot yet."
-        : raw;
-    return NextResponse.json({ error: msg }, { status: 502 });
+    // キーや URL をそのまま返さない（最後の組がまだ無いときの説明は errorResponse の文言）
+    return errorResponse(e);
   }
 }
