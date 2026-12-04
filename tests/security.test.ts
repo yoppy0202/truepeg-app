@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GLOBAL_LIMITS, IP_LIMITS, Busy, redact, resetGuard, takeGlobal, takeIp } from "@/lib/limits";
-import { clientIp, errorResponse } from "@/lib/guard";
+import { bucketId, clientIdentity, clientIp, errorResponse } from "@/lib/guard";
+import { limitNotice } from "@/lib/limitNotice";
 
 const SECRET_URL = "https://mainnet.rpc.example.com/v2/SECRETKEY1234567890?api-key=QUERYSECRET987654";
 
@@ -181,8 +182,85 @@ describe("2 キーを URL ごと出さない", () => {
 
   it("/api/health の応答にキー・URL が無い", async () => {
     const { GET } = await import("@/app/api/health/route");
-    const text = await (await GET()).text();
+    const text = await (await GET(req("/api/health"))).text();
     expect(leaks(text)).toBe(false);
     expect(text).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe("CLIENT_IP_HEADER（Render 向けの IP の取り方）", () => {
+  const h = (o: Record<string, string>) => new Headers(o);
+  it("設定があれば、そのヘッダの値（IP の形のものだけ）を使う", () => {
+    expect(clientIdentity(h({ "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "1.1.1.1, 10.0.0.1" }), { header: "cf-connecting-ip" })).toEqual({ ip: "203.0.113.7", method: "header" });
+    expect(clientIdentity(h({ "cf-connecting-ip": "2001:db8::1" }), { header: "CF-Connecting-IP" })).toEqual({ ip: "2001:db8::1", method: "header" });
+  });
+  it("IP の形でない値は無視して X-Forwarded-For に進む", () => {
+    for (const bad of ["not-an-ip", "1.2.3.4, 5.6.7.8", "1.2.3.4:8080", "999.1.1.1", "<script>", ""]) {
+      expect(clientIdentity(h({ "cf-connecting-ip": bad, "x-forwarded-for": "9.9.9.9, 10.0.0.1" }), { header: "cf-connecting-ip" })).toEqual({ ip: "10.0.0.1", method: "xff" });
+    }
+  });
+  it("設定が無ければ従来の方式（右から数えた段）。設定したヘッダ以外は見ない", () => {
+    const env = { "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "9.9.9.9, 10.0.0.1" };
+    expect(clientIdentity(h(env), {})).toEqual({ ip: "10.0.0.1", method: "xff" }); // CLIENT_IP_HEADER なし: 利用者が付けられる cf-connecting-ip は見ない
+    expect(clientIdentity(h(env), { hops: 2 })).toEqual({ ip: "9.9.9.9", method: "xff" });
+  });
+  it("どちらも取れなければ none（全員 1 つの枠）。XFF が IP の形でなくても none", () => {
+    expect(clientIdentity(h({}), { header: "cf-connecting-ip" })).toEqual({ ip: "unknown", method: "none" });
+    expect(clientIdentity(h({ "x-forwarded-for": "garbage" }), {})).toEqual({ ip: "unknown", method: "none" });
+    expect(clientIp(new Headers())).toBe("unknown");
+  });
+  it("偽のヘッダでは枠を増やせない: ヘッダ方式なら XFF を変えても同じ枠、XFF 方式なら cf-connecting-ip を変えても同じ枠", () => {
+    const viaHeader = (xff: string) => clientIdentity(h({ "cf-connecting-ip": "203.0.113.7", "x-forwarded-for": xff }), { header: "cf-connecting-ip" }).ip;
+    expect(new Set(["1.1.1.1", "2.2.2.2, 3.3.3.3", "4.4.4.4"].map(viaHeader)).size).toBe(1);
+    const viaXff = (cf: string) => clientIdentity(h({ "cf-connecting-ip": cf, "x-forwarded-for": "9.9.9.9, 10.0.0.1" }), {}).ip;
+    expect(new Set(["5.5.5.5", "6.6.6.6", "7.7.7.7"].map(viaXff)).size).toBe(1);
+  });
+  it("環境変数から読む（CLIENT_IP_HEADER）。ルートの 429 もその枠で数える", async () => {
+    vi.stubEnv("CLIENT_IP_HEADER", "cf-connecting-ip");
+    const { GET } = await import("@/app/api/quote/route");
+    const call = (cf: string, xff: string) => GET(new Request("http://localhost/api/quote?side=sell&amount=0", { headers: { "cf-connecting-ip": cf, "x-forwarded-for": xff } }));
+    const codes: number[] = [];
+    for (let i = 0; i < 7; i++) codes.push((await call("203.0.113.9", `8.8.8.${i}`)).status); // XFF を毎回変えても、利用者は同じ
+    expect(codes[6]).toBe(429);
+    expect((await call("203.0.113.10", "8.8.8.1")).status).toBe(400); // 別の利用者は別の枠
+  });
+});
+
+describe("/api/health の枠の識別子（IP は返さない・戻せない）", () => {
+  it("6 文字の 16 進。同じ IP・同じ起動なら同じ、別の IP なら別、起動（乱数）が変われば変わる", () => {
+    const a = bucketId("203.0.113.7", "salt1");
+    expect(a).toMatch(/^[0-9a-f]{6}$/);
+    expect(bucketId("203.0.113.7", "salt1")).toBe(a);
+    expect(bucketId("203.0.113.8", "salt1")).not.toBe(a);
+    expect(bucketId("203.0.113.7", "salt2")).not.toBe(a);
+  });
+  it("識別子から IP は戻せない: 24 ビットしかなく、全 IPv4（約 43 億）のうち約 256 個に 1 つ当たる。乱数が分からないので照合もできない", () => {
+    const ids = new Set<string>();
+    for (let i = 0; i < 20000; i++) ids.add(bucketId(`10.0.${i >> 8}.${i & 255}`, "s"));
+    expect(ids.size).toBeLessThan(20000); // 衝突する（1 対 1 ではない）
+    expect(bucketId("203.0.113.7", "s")).not.toContain("203");
+  });
+  it("応答に IP が含まれない。方式は header / xff / none のどれか", async () => {
+    vi.stubEnv("CLIENT_IP_HEADER", "cf-connecting-ip");
+    const { GET } = await import("@/app/api/health/route");
+    const body = await (await GET(new Request("http://localhost/api/health", { headers: { "cf-connecting-ip": "203.0.113.77", "x-forwarded-for": "198.51.100.5" } }))).json();
+    expect(body.client.method).toBe("header");
+    expect(body.client.bucket).toMatch(/^[0-9a-f]{6}$/);
+    expect(JSON.stringify(body)).not.toMatch(/203.0.113|198.51.100/);
+    vi.unstubAllEnvs();
+    const b2 = await (await GET(new Request("http://localhost/api/health", { headers: { "x-forwarded-for": "198.51.100.5" } }))).json();
+    expect(b2.client.method).toBe("xff");
+    const b3 = await (await GET(new Request("http://localhost/api/health"))).json();
+    expect(b3.client.method).toBe("none");
+  });
+});
+
+describe("制限時の画面の文言", () => {
+  it("429 は待つ秒数つき、503 は busy", () => {
+    expect(limitNotice(429, { retryAfterSec: 37 })).toBe("Too many requests. Try again in 37 seconds.");
+    expect(limitNotice(429, null, "12")).toBe("Too many requests. Try again in 12 seconds.");
+    expect(limitNotice(503, {})).toBe("TruePeg is busy. Try again in a minute.");
+    expect(limitNotice(502, {})).toBeNull();
+    expect(limitNotice(400, {})).toBeNull();
   });
 });

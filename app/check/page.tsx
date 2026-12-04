@@ -7,6 +7,7 @@ import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
 import { pct, pctRange, usd } from "@/lib/format";
+import { limitNotice } from "@/lib/limitNotice";
 import { SAMPLE_ADDRESS } from "@/lib/sample";
 import type { CheckBase } from "@/lib/check";
 import type { SizeQuote } from "@/lib/jupiter";
@@ -28,6 +29,9 @@ export default function CheckPage() {
   const [done, setDone] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [holdNotice, setHoldNotice] = useState<string | null>(null);
+  const last = useRef<{ base: CheckBase; rows: Row[]; done: boolean; ran: { side: Side; usd: number } } | null>(null);
   const [addr, setAddr] = useState("");
   const [hold, setHold] = useState<HoldingsResult | null>(null);
   const [holdErr, setHoldErr] = useState<string | null>(null);
@@ -38,36 +42,55 @@ export default function CheckPage() {
     const id = ++runId.current;
     setBusy(true);
     setErr(null);
+    setNotice(null);
     setBase(null);
     setDone(false);
     const sizes = ladderSizes(amountUsd);
     setRows(sizes.map((z) => ({ ...z, state: "loading" })));
     ran.current = { side: s, usd: amountUsd };
+    // 制限（429・503）に当たったとき、この実行で何も取れていなければ直前の結果に戻す。取れた分があればそれを残す
+    let got = 0;
+    const onLimit = (message: string) => {
+      setNotice(message);
+      const prev = last.current;
+      if (got === 0 && prev) {
+        ran.current = prev.ran;
+        setBase(prev.base);
+        setRows(prev.rows);
+        setDone(prev.done);
+      } else if (got === 0) setRows([]);
+      else setRows((r) => r.map((p) => (p.state === "loading" ? { ...p, state: "error" } : p)));
+    };
     try {
       const r = await fetch(`/api/check?token=${encodeURIComponent(t)}`, { cache: "no-store" });
       const j = await r.json();
       if (id !== runId.current) return;
+      const n = limitNotice(r.status, j, r.headers.get("retry-after"));
+      if (n) return onLimit(n);
       if (!r.ok) {
-        setErr(j.error ?? `HTTP ${r.status}`); // 429 は「Too many requests. Try again in N s.」
+        setErr(j.error ?? `HTTP ${r.status}`);
         setRows([]);
         return;
       }
       setBase(j);
       // 入力額を先に、残りは小さい順に。取れた分から表示する
       const order = [...sizes].sort((a, b) => (a.usd === amountUsd ? -1 : b.usd === amountUsd ? 1 : a.usd - b.usd));
+      const results = new Map<number, Row>();
       for (const z of order) {
         const q = await fetch(`/api/quote?token=${encodeURIComponent(t)}&side=${s}&amount=${z.usd}`, { cache: "no-store" });
         const qj = await q.json();
         if (id !== runId.current) return;
-        if (q.status === 429 || q.status === 503) {
-          setErr(qj.error ?? "Busy, try again later");
-          setRows((prev) => prev.map((p) => (p.state === "loading" ? { ...p, state: "error" } : p)));
-          return;
-        }
+        const ln = limitNotice(q.status, qj, q.headers.get("retry-after"));
+        if (ln) return onLimit(ln);
         const next: Row = !q.ok ? { ...z, state: "error" } : qj.ok ? { ...z, state: "ok", quote: qj.quote } : { ...z, state: qj.reason === "No route at this size" ? "none" : "error" };
+        got++;
+        results.set(z.usd, next);
         setRows((prev) => prev.map((p) => (p.usd === z.usd ? next : p)));
       }
-      if (id === runId.current) setDone(true);
+      if (id === runId.current) {
+        setDone(true);
+        last.current = { base: j, rows: sizes.map((z) => results.get(z.usd) ?? { ...z, state: "error" as const }), done: true, ran: { side: s, usd: amountUsd } };
+      }
     } catch (e) {
       if (id === runId.current) setErr((e as Error).message);
     } finally {
@@ -77,13 +100,17 @@ export default function CheckPage() {
 
   const lookWallet = useCallback(async (a: string) => {
     setHoldErr(null);
-    setHold(null);
+    setHoldNotice(null);
     try {
       // アドレスは URL に入れず POST の本文で送る（アクセスログに残さない）。サーバーは保存しない
       const r = await fetch("/api/holdings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: a, quotes: false }), cache: "no-store" });
       const j = await r.json();
-      if (!r.ok) setHoldErr(j.error === "invalid address" ? "That does not look like a Solana address" : (j.error ?? `HTTP ${r.status}`));
-      else setHold(j);
+      const n = limitNotice(r.status, j, r.headers.get("retry-after"));
+      if (n) return setHoldNotice(n); // 直前の保有の一覧はそのまま残す
+      if (!r.ok) {
+        setHold(null);
+        setHoldErr(j.error === "invalid address" ? "That does not look like a Solana address" : (j.error ?? `HTTP ${r.status}`));
+      } else setHold(j);
     } catch (e) {
       setHoldErr((e as Error).message);
     }
@@ -157,6 +184,7 @@ export default function CheckPage() {
         </div>
         <p className="notes">Addresses you paste are used for one read and are not stored.</p>
         <p className="notes">Sample = {SAMPLE_ADDRESS.label}</p>
+        {holdNotice && <p className="warn">{holdNotice}</p>}
         {holdErr && <p className="bad">{holdErr}</p>}
         {hold && (hold.holdings.length === 0 ? (
           <p className="dim">No genuine xStocks found at this address.</p>
@@ -205,6 +233,7 @@ export default function CheckPage() {
         ))}
       </details>
 
+      {notice && <p className="warn">{notice}</p>}
       {err && <p className="bad">{err}</p>}
       {busy && !base && !err && <p className="dim">Loading…</p>}
 

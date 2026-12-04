@@ -1,26 +1,48 @@
 // 公開時の安全対策のうち、API ルートで使うもの: IP の取り方・429・入力の検査・エラー応答。数える側（メモリ内）は limits.ts。
+import { createHash, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { Busy, redact, takeIp, type Bucket } from "./limits";
 import { loadUniverse } from "./universe";
 
 // ---- クライアントの IP ----
+/** どの方式で取ったか: header = CLIENT_IP_HEADER の値、xff = X-Forwarded-For の右から数えた値、none = 取れなかった（全員で 1 つの枠） */
+export type IpMethod = "header" | "xff" | "none";
+
 /**
- * IP の取り方: 配置先のプロキシが X-Forwarded-For の末尾に付け足す値だけを信用する。利用者が自分で付けた値は、それより左にある。
- * 信用するプロキシの段数は TRUSTED_PROXY_HOPS（既定 1）。右から数えてその段の値を使う。
- * Render の公式ドキュメントには、クライアント IP のヘッダ・段数の記載が見つからなかった（2026-12-04 に確認）ため、
- * 配置後に実際の経路で確かめて段数を合わせる（README の運用の注意）。ヘッダが無いときは "unknown"（全員で 1 つの枠を共有 = 厳しめ）。
+ * IP の取り方（上から順に、取れたものを使う）:
+ * 1. CLIENT_IP_HEADER（例 cf-connecting-ip）が設定されていれば、そのヘッダの値。IP の形でなければ無視して次へ。
+ *    Render は Cloudflare の後ろにあり、利用者の IP はこのヘッダに入るという報告がある（公式ドキュメントには無く、実機では未確認）。
+ *    Cloudflare を通らない経路があると利用者が偽装できるので、Render 以外では設定しない。
+ * 2. X-Forwarded-For の右から TRUSTED_PROXY_HOPS（既定 1）段目。プロキシが付け足した値で、利用者が自分で付けた値はそれより左にある。
+ * 3. どちらも取れなければ "unknown"（全員で 1 つの枠を共有 = 厳しめ）。
  */
-export function clientIp(headers: Headers, hops = Number(process.env.TRUSTED_PROXY_HOPS) || 1): string {
+export function clientIdentity(headers: Headers, env: { header?: string; hops?: number } = {}): { ip: string; method: IpMethod } {
+  const name = (env.header ?? process.env.CLIENT_IP_HEADER ?? "").trim().toLowerCase();
+  if (name) {
+    const v = (headers.get(name) ?? "").trim();
+    if (isIP(v)) return { ip: v, method: "header" };
+  }
+  const hops = env.hops ?? (Number(process.env.TRUSTED_PROXY_HOPS) || 1);
   const parts = (headers.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const ip = parts[parts.length - hops];
-  return ip && ip.length <= 64 ? ip : "unknown";
+  if (ip && isIP(ip)) return { ip, method: "xff" };
+  return { ip: "unknown", method: "none" };
+}
+
+export const clientIp = (headers: Headers, hops?: number): string => clientIdentity(headers, { hops }).ip;
+
+const gs = globalThis as unknown as { __ipSalt?: string };
+/** 枠の識別子: IP を起動ごとの乱数と混ぜてハッシュ化した先頭 6 文字。IP には戻せない（/api/health 用。IP そのものは返さない） */
+export function bucketId(ip: string, salt = (gs.__ipSalt ??= randomBytes(16).toString("hex"))): string {
+  return createHash("sha256").update(`${salt}:${ip}`).digest("hex").slice(0, 6);
 }
 
 /** 制限に掛かったら 429 を返す（掛からなければ null） */
 export function limitRequest(req: Request, bucket: Bucket): NextResponse | null {
   const t = takeIp(clientIp(req.headers), bucket);
   if (t.ok) return null;
-  return NextResponse.json({ error: `Too many requests. Try again in ${t.retryAfterSec} s.`, retryAfterSec: t.retryAfterSec }, { status: 429, headers: { "Retry-After": String(t.retryAfterSec) } });
+  return NextResponse.json({ error: `Too many requests. Try again in ${t.retryAfterSec} seconds.`, retryAfterSec: t.retryAfterSec }, { status: 429, headers: { "Retry-After": String(t.retryAfterSec) } });
 }
 
 // ---- 入力の検査 ----
