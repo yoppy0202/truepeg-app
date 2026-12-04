@@ -72,7 +72,10 @@ Environment variables are read on the server only and are never sent to the brow
 | `CG_DAILY_LIMIT` | Optional. Max CoinGecko calls per UTC day. Default 3,000 in development and 6,000 in production |
 | `CLIENT_IP_HEADER` | Optional. On Render set `cf-connecting-ip`: the header that carries the visitor address (Render sits behind Cloudflare, per community reports; not in the official docs and not yet confirmed on a real deployment). Do not set it anywhere else: where requests can reach the app without passing through Cloudflare, a visitor can forge this header |
 | `TRUSTED_PROXY_HOPS` | Optional. How many proxies in front of the app append to `X-Forwarded-For` (default 1). Rate limits use the client address that the last trusted proxy appended, never a value the visitor sent |
-| `COINGECKO_BASE_URL`, `JUPITER_BASE_URL` | Optional. Overrides used only to check how the screens look when a service is down |
+| `NODE_VERSION` | Render only (set in `render.yaml`, value `20`). Not read by the app |
+| `COINGECKO_BASE_URL`, `JUPITER_BASE_URL`, `NEXT_DIST_DIR` | Development only: overrides used to check how the screens look when a service is down, and to build into another folder. **Do not set them in production** |
+
+**Variables to put into Render (names only; values go in the dashboard, never in the repository):** `COINGECKO_API_KEY` (required), `SOLANA_RPC_URL` (required; a provider URL, the key is inside it), `CLIENT_IP_HEADER` (`cf-connecting-ip` on Render), `CG_DAILY_LIMIT` (optional; default 6,000), `NODE_VERSION` (already in `render.yaml`). `TRUSTED_PROXY_HOPS` is optional (default 1) and only matters when `CLIENT_IP_HEADER` is not set. `render.yaml` lists the first four with `sync: false`; a test checks that it carries no values.
 
 `.env.local` is git-ignored; only `.env.example` (no values) is committed. The fonts (Inter) are bundled at build time, so the running app makes no request to a font service.
 
@@ -112,7 +115,7 @@ Data by CoinGecko API.
 Run it as **one long-lived Node process** (`next build` then `next start`), for example one Render Web Service (`render.yaml`). Do not run it on a serverless platform:
 
 - The 120-second snapshot cache, the daily CoinGecko call counter and the 10-minute onchain-balance cache all live in the process's memory. With one function instance per request they are not shared, so calls multiply and the daily limit stops working.
-- Finding the vaults of every pool takes about 1–2 minutes on a cold start with a public RPC, longer than a typical function time limit. (The Board does not wait for it: the first response came back in about 20 seconds with every row marked `verifying…`.)
+- Finding the vaults of every pool takes about 1–2 minutes on a cold start with a public RPC (about 20 seconds with a provider RPC, measured 2026-12-04), longer than a typical function time limit on the public RPC. (The Board does not wait for it: the first response came back in about 20 seconds with every row marked `verifying…`.)
 - Keep the instance count at 1 for the same reason.
 
 **Keeping it warm.** A free Render plan stops after 15 minutes without requests, and the in-memory caches are lost with it. Call `GET /api/warm` every few minutes from an external monitor or cron: it refreshes the snapshot only when the last one is 300 seconds old or more (otherwise it calls nothing and returns `{"refreshed":false}`), and it keeps a free instance awake. A paid plan does not need it. While someone views the Board the snapshot is refreshed every 120 seconds as before.

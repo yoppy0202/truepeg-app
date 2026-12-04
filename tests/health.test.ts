@@ -63,6 +63,9 @@ describe("render.yaml: 値は書かない", () => {
     expect(y).toContain("healthCheckPath: /api/health");
     expect(y).toContain("numInstances: 1");
   });
+  it("プランは free を明記する（省略すると有料が既定になるおそれがあるため。有料にするかは保留）", () => {
+    expect(y).toMatch(/^\s+plan: free\b/m);
+  });
   it("秘密の環境変数は名前だけ（sync: false）で、値を持たない", () => {
     for (const k of ["COINGECKO_API_KEY", "SOLANA_RPC_URL", "CG_DAILY_LIMIT"]) {
       expect(y).toMatch(new RegExp(`key: ${k}\\n\\s+sync: false`));
