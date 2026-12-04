@@ -62,7 +62,7 @@ const n = (x: unknown) => {
 };
 
 export type NewestPool = FlowPool & { quotedIn: string; tracked: boolean };
-export type NewestCounts = { h24: number; d7: number; atLeast24: boolean; atLeast7: boolean; /** 数えた（取れた）プールの数 */ scanned: number };
+export type NewestCounts = { h24: number; d7: number; atLeast24: boolean; atLeast7: boolean; /** 数えた（取れた）プールの数 */ scanned: number; /** 取れた中で一番古いものの経過秒。取れなければ null */ oldestAgeSec: number | null };
 export const NEWEST_SHOWN = 10;
 export const NEWEST_PAGES = 2;
 
@@ -83,8 +83,24 @@ export function newestPools(
   });
   return {
     newest,
-    counts: { h24: within(86400), d7: within(7 * 86400), atLeast24: oldest !== null && nowSec - oldest < 86400, atLeast7: oldest !== null && nowSec - oldest < 7 * 86400, scanned: dated.length },
+    counts: { h24: within(86400), d7: within(7 * 86400), atLeast24: oldest !== null && nowSec - oldest < 86400, atLeast7: oldest !== null && nowSec - oldest < 7 * 86400, scanned: dated.length, oldestAgeSec: oldest === null ? null : Math.max(0, nowSec - oldest) },
   };
+}
+
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+/** 見出しの下の 1 行。取れた件数と一番古いものの経過時間を書く（追加の呼び出しはしない）。
+ *  すべて 24 時間以内: "The 40 newest pools were all created in the last 59 minutes."
+ *  24 時間より古いものが混ざる: "N created in the last 24 hours" ＋（取れた範囲に 7 日より古いものがあるときだけ）", M in the last 7 days" */
+export function newestSummary(c: NewestCounts): string {
+  if (c.scanned === 0 || c.oldestAgeSec === null) return "";
+  if (c.h24 === c.scanned) {
+    const m = Math.max(1, Math.ceil(c.oldestAgeSec / 60));
+    const span = m < 60 ? plural(m, "minute") : plural(Math.ceil(m / 60), "hour");
+    return `The ${c.scanned === 1 ? "newest pool was" : `${c.scanned} newest pools were all`} created in the last ${span}.`;
+  }
+  const week = c.oldestAgeSec > 7 * 86400 ? `, ${c.d7} in the last 7 days` : "";
+  return `${c.h24} created in the last 24 hours${week}.`;
 }
 
 export function parseFlowPools(items: Item[]): FlowPool[] {

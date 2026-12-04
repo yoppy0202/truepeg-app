@@ -5,6 +5,7 @@ import type { Reference } from "./types";
 
 export type DerivativeRow = {
   market?: string;
+  symbol?: string;
   rwa_id?: string | null;
   contract_type?: string;
   price?: string | number | null;
@@ -30,7 +31,8 @@ export { MIN_BAND_BPS };
 const FRESH_SEC = REF_FRESH_MIN * 60;
 const TOP_N = REF_TOP_N;
 const PER_PAGE = 250;
-const MAX_PAGES = 14;
+/** 安全弁。正常時は 8 ページ（1,774 行、2026-12-04 実測） */
+export const MAX_PAGES = 12;
 
 /** 取れる市場が無ければ null（推定値で埋めない） */
 export function computeReference(rows: DerivativeRow[], nowSec: number): Reference | null {
@@ -59,31 +61,64 @@ export function computeReference(rows: DerivativeRow[], nowSec: number): Referen
   };
 }
 
-/** 行を rwa_id ごとに分けて、銘柄ごとの参照を作る。行が無い・古い銘柄は null */
-export function referencesByRwa(rows: DerivativeRow[], rwaIds: string[], nowSec: number): Map<string, Reference | null> {
+/** 行を一意に決める組（2026-12-04 実測: 応答の市場 × シンボル × rwa_id × 種別で重複なし。8 ページ 1,774 行がすべて別） */
+export const rowKey = (r: DerivativeRow): string => `${r.market}|${r.symbol}|${r.rwa_id}|${r.contract_type}`;
+
+/** 行を rwa_id ごとに分けて、銘柄ごとの参照を作る。行が無い・古い銘柄は null。
+ *  minRows: 銘柄ごとに最低これだけの行が無ければ null（絞り込みが効かず一部の行しか取れていないときに、足りない銘柄を推定で埋めない）。重複は取り除いてから使う */
+export function referencesByRwa(rows: DerivativeRow[], rwaIds: string[], nowSec: number, minRows = 1): Map<string, Reference | null> {
   const by = new Map<string, DerivativeRow[]>();
+  const seen = new Set<string>();
   for (const r of rows) {
     if (!r.rwa_id) continue;
+    const k = rowKey(r);
+    if (seen.has(k)) continue;
+    seen.add(k);
     (by.get(r.rwa_id) ?? by.set(r.rwa_id, []).get(r.rwa_id)!).push(r);
   }
-  return new Map(rwaIds.map((id) => [id, computeReference(by.get(id) ?? [], nowSec)]));
+  return new Map(rwaIds.map((id) => [id, (by.get(id)?.length ?? 0) >= minRows ? computeReference(by.get(id) ?? [], nowSec) : null]));
 }
 
-/** 全銘柄の無期限先物の行を、取れるだけ取る（キャッシュなし・古いキャッシュへの逃げなし）。呼び出しは 1 + ページ数 回ではなくページ数だけ */
-export async function fetchDerivativeRows(rwaIds: string[]): Promise<DerivativeRow[]> {
+/** 取得の途中で見つけた問題。null = 問題なし。
+ *  - "stalled": 満杯のページなのに新しい行がほぼ増えない（重複を返している）。そこまでの行で参照を作る（失敗にしない）
+ *  - "filter ignored": 1 ページ目の大半が要求していない rwa_id（絞り込みが無視されている）。要求した銘柄の行だけ使う（失敗扱い）
+ *  - "page limit": 上限のページまで取っても終わらない（失敗扱い）。そこまでの行を使う */
+export type DerivProblem = null | "stalled" | "filter ignored" | "page limit";
+export type DerivFetch = { rows: DerivativeRow[]; problem: DerivProblem; pages: number };
+
+/** 1 ページの行数が、これ未満の割合しか新しい行を増やさなければ打ち切る */
+export const STALL_RATIO = 0.05;
+/** 1 ページ目で、要求した rwa_id の行がこの割合未満なら「絞り込みが無視された」とみなす */
+export const FILTER_MIN_RATIO = 0.5;
+
+/** 全銘柄の無期限先物の行を、取れるだけ取る（キャッシュなし・古いキャッシュへの逃げなし）。page は 1 ページを取る関数（テストで差し替える） */
+export async function fetchDerivativeRows(
+  rwaIds: string[],
+  page: (n: number) => Promise<DerivativeRow[]> = (n) =>
+    cgGet<DerivativeRow[]>("/derivatives", { rwa_ids: rwaIds.join(","), contract_type: "perpetual", per_page: PER_PAGE, order: "volume_desc", page: n }, 0, false).then((r) =>
+      Array.isArray(r.data) ? r.data : [],
+    ),
+): Promise<DerivFetch> {
+  const want = new Set(rwaIds);
   const rows: DerivativeRow[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const { data } = await cgGet<DerivativeRow[]>(
-      "/derivatives",
-      { rwa_ids: rwaIds.join(","), contract_type: "perpetual", per_page: PER_PAGE, order: "volume_desc", page },
-      0,
-      false,
-    );
-    const got = Array.isArray(data) ? data : [];
-    rows.push(...got);
-    if (got.length < PER_PAGE) return rows;
+  const seen = new Set<string>();
+  for (let n = 1; n <= MAX_PAGES; n++) {
+    const got = await page(n);
+    const mine = got.filter((r) => r.rwa_id && want.has(r.rwa_id));
+    if (n === 1 && got.length > 0 && mine.length / got.length < FILTER_MIN_RATIO) {
+      for (const r of mine) if (!seen.has(rowKey(r))) (seen.add(rowKey(r)), rows.push(r));
+      return { rows, problem: "filter ignored", pages: n };
+    }
+    let added = 0;
+    for (const r of mine) {
+      const k = rowKey(r);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      rows.push(r);
+      added++;
+    }
+    if (got.length < PER_PAGE) return { rows, problem: null, pages: n };
+    if (added < got.length * STALL_RATIO) return { rows, problem: "stalled", pages: n };
   }
-  // 原因の切り分け用に、取れた行数と別の行の数だけ添える（値・URL は出さない）
-  const distinct = new Set(rows.map((r) => `${r.market}|${r.rwa_id}|${r.contract_type}`)).size;
-  throw new Error(`derivatives: ${MAX_PAGES} ページで終わらない（rows ${rows.length}, distinct ${distinct}）`);
+  return { rows, problem: "page limit", pages: MAX_PAGES };
 }

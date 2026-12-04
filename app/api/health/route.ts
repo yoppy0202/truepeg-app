@@ -25,6 +25,7 @@ export async function GET(req: Request) {
       dailyLimit: dailyLimit(),
       rpcLastOkMs: rpcLastOkMs(),
       poolBalanceRpcCalls: onchainCalls(),
+      deriv: snapshotStore().derivStatus(),
     }),
     client: { bucket: bucketId(id.ip), method: id.method },
   });

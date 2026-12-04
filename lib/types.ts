@@ -93,6 +93,8 @@ export type Board = {
   /** 台帳に載っている xStocks（Solana の Xs mint）の数 */
   ledgerCount: number;
   stale: boolean;
+  /** 先物の参照が取れていない（全銘柄が Not comparable。理由は reference temporarily unavailable） */
+  refUnavailable: boolean;
   warnings: string[];
   /** 今日（UTC）の CoinGecko 呼び出し回数と上限 */
   cgCalls: { today: number; limit: number };

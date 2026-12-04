@@ -90,7 +90,7 @@ describe("multi の応答 / 先物のまとめ取り", () => {
   it("まとめて取った行を rwa_id ごとに分ける。行の無い銘柄は null", () => {
     const NOW = 1_796_000_000;
     const row = (rwa_id: string, price: number, vol: number): DerivativeRow => ({
-      rwa_id, price, volume_24h: vol, last_traded_at: NOW - 30, contract_type: "perpetual", market: "M",
+      rwa_id, price, volume_24h: vol, last_traded_at: NOW - 30, contract_type: "perpetual", market: `M${price}`, symbol: "S",
     });
     const refs = referencesByRwa([row("nvidia", 150, 5), row("nvidia", 152, 4), row("tesla", 400, 1)], ["nvidia", "tesla", "gamestop"], NOW);
     expect(refs.get("nvidia")?.price).toBe(151);

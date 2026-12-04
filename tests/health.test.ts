@@ -5,7 +5,7 @@ import { healthReport } from "@/lib/health";
 import { SnapshotStore, type Snapshot } from "@/lib/snapshot";
 
 describe("/api/health の中身（外部を呼ばない・キーや URL を出さない）", () => {
-  const base = { nowMs: Date.parse("2026-12-04T00:10:00Z"), startedAtMs: Date.parse("2026-12-04T00:00:00Z"), callsToday: 120, dailyLimit: 12_000, poolBalanceRpcCalls: 70 };
+  const base = { nowMs: Date.parse("2026-12-04T00:10:00Z"), startedAtMs: Date.parse("2026-12-04T00:00:00Z"), callsToday: 120, dailyLimit: 12_000, poolBalanceRpcCalls: 70, deriv: { lastOkAt: null, consecutiveFailures: 0, lastFailure: null, nextTryAt: null } };
 
   it("起動直後（組も RPC もまだ無い）は null で返す", () => {
     const h = healthReport({ ...base, snapshotAsOfSec: null, rpcLastOkMs: null });

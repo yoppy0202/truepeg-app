@@ -47,10 +47,10 @@ describe("資金の流れの集計", () => {
   it("件数: 24 時間・7 日。範囲の一番古いものが期間内なら at least", () => {
     const day = 86400;
     const ps = [pool({ address: "a", createdAt: NOW - 100 }), pool({ address: "b", createdAt: NOW - 2 * day }), pool({ address: "c", createdAt: NOW - 10 * day })];
-    expect(newestPools(ps, tickers, NOW).counts).toEqual({ h24: 1, d7: 2, atLeast24: false, atLeast7: false, scanned: 3 });
-    expect(newestPools(ps.slice(0, 2), tickers, NOW).counts).toEqual({ h24: 1, d7: 2, atLeast24: false, atLeast7: true, scanned: 2 });
-    expect(newestPools([ps[0]], tickers, NOW).counts).toEqual({ h24: 1, d7: 1, atLeast24: true, atLeast7: true, scanned: 1 });
-    expect(newestPools([], tickers, NOW).counts).toEqual({ h24: 0, d7: 0, atLeast24: false, atLeast7: false, scanned: 0 });
+    expect(newestPools(ps, tickers, NOW).counts).toEqual({ h24: 1, d7: 2, atLeast24: false, atLeast7: false, scanned: 3, oldestAgeSec: 10 * 86400 });
+    expect(newestPools(ps.slice(0, 2), tickers, NOW).counts).toEqual({ h24: 1, d7: 2, atLeast24: false, atLeast7: true, scanned: 2, oldestAgeSec: 2 * 86400 });
+    expect(newestPools([ps[0]], tickers, NOW).counts).toEqual({ h24: 1, d7: 1, atLeast24: true, atLeast7: true, scanned: 1, oldestAgeSec: 100 });
+    expect(newestPools([], tickers, NOW).counts).toEqual({ h24: 0, d7: 0, atLeast24: false, atLeast7: false, scanned: 0, oldestAgeSec: null });
   });
 
   it("建値の株式トークン: 台帳にあれば ticker、無ければ名前のまま tracked=false", () => {

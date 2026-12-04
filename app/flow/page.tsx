@@ -5,7 +5,7 @@ import { Footer, Nav } from "@/app/nav";
 import { agoText, usd } from "@/lib/format";
 import { LOW_LIQUIDITY_USD } from "@/lib/params";
 import { limitNotice } from "@/lib/limitNotice";
-import type { Flow, FlowStock } from "@/lib/flow";
+import { newestSummary, type Flow, type FlowStock } from "@/lib/flow";
 import example from "@/data/brkb_36h.json";
 
 type Hour = { t: number; token: number; futures: number; diffBps: number; volumeUsd: number };
@@ -155,9 +155,7 @@ export default function FlowPage() {
             <p className="dim">Could not load the newest pools right now. Try again in a minute.</p>
           ) : (
             <>
-              <p className="sub">
-                {f.counts.atLeast24 ? "At least " : ""}{f.counts.h24} created in the last 24 hours, {f.counts.atLeast7 ? "at least " : ""}{f.counts.d7} in the last 7 days.
-              </p>
+              <p className="sub">{newestSummary(f.counts)}</p>
               <div className="table-wrap">
                 <table>
                   <thead><tr><th>Pool</th><th>Quoted in</th><th>DEX</th><th>Created</th><th>Liquidity</th><th>24h volume</th></tr></thead>
@@ -178,7 +176,7 @@ export default function FlowPage() {
                   </tbody>
                 </table>
               </div>
-              <p className="notes">The {f.newest.length} most recently created pools quoted in a stock token, newest first. Counts come from the newest {f.counts.scanned} pools CoinGecko lists; &quot;at least&quot; means that range was not enough to reach the start of the period.</p>
+              <p className="notes">The {f.newest.length} most recently created pools quoted in a stock token, newest first. The summary line counts the {f.counts.scanned} newest pools CoinGecko lists; no extra calls are made to look further back.</p>
             </>
           )}
         </>

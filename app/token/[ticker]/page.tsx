@@ -93,7 +93,9 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
           </p>
 
           <h2><Term t="Premium / Discount" /></h2>
-          {d.judgement ? (
+          {d.refUnavailable ? (
+            <p className="warn">Reference prices are temporarily unavailable. Pool data is shown without a verdict.</p>
+          ) : d.judgement ? (
             <p>
               <strong>{verdictLabel(d.judgement.verdict, d.deviationBps)}</strong>
               {d.deviationBps !== null && <> · {pct(d.deviationBps)} vs the reference price</>}
