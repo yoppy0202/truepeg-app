@@ -46,7 +46,8 @@ export function limitRequest(req: Request, bucket: Bucket): NextResponse | null 
 }
 
 // ---- 入力の検査 ----
-const TICKER_RE = /^[A-Za-z0-9]{1,12}$/;
+/** 形の検査。英数字と「.」（BRK.Bx など）、長さ 1〜12、先頭と末尾は英数字。最終的な判定は対象の一覧との一致 */
+export const TICKER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9.]{0,10}[A-Za-z0-9])?$/;
 
 /** 対象の一覧にある ticker だけ通す（大文字小文字は区別せず、一覧の表記を返す）。外れたら null */
 export async function knownTicker(raw: string | null | undefined): Promise<string | null> {
