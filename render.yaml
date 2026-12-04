@@ -6,7 +6,7 @@ services:
   - type: web
     name: truepeg
     runtime: node
-    # plan: プランは配置時に Yoppy が決める（starter なら常時起動。free は 15 分使われないと止まり、メモリのキャッシュが消える。README の Running in production）
+    plan: free # 明記する（省略すると有料が既定になるおそれがあるため）。有料（starter）にするかは保留で、Yoppy が決める。free は 15 分使われないと止まり、メモリのキャッシュが消える（README の Running in production。/api/warm で起こしておく）
     numInstances: 1
     buildCommand: npm ci && npm run build
     startCommand: npm start

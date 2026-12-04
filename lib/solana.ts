@@ -44,11 +44,16 @@ export function parseMultiplier(account: ParsedMint | null | undefined, nowSec: 
 
 export const rpcUrl = () => process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
 
-const rg = globalThis as unknown as { __rpcOkAt?: number };
+const rg = globalThis as unknown as { __rpcOkAt?: number; __rpcStats?: { calls: Record<string, number>; failed: Record<string, number> } };
+/** この起動からの RPC 呼び出し回数（メソッドごと。再試行も 1 回ずつ数える）と、失敗の種別ごとの回数。URL・キーは含めない（/api/budget 用） */
+export const rpcStats = () => (rg.__rpcStats ??= { calls: {}, failed: {} });
 /** RPC の最後の成功時刻（ミリ秒）。まだ成功が無ければ null（/api/health 用） */
 export const rpcLastOkMs = (): number | null => rg.__rpcOkAt ?? null;
 
 export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
+  const stats = rpcStats();
+  stats.calls[method] = (stats.calls[method] ?? 0) + 1;
+  const fail = (why: string) => (stats.failed[why] = (stats.failed[why] ?? 0) + 1);
   let res: Response;
   try {
     res = await fetch(rpcUrl(), {
@@ -59,9 +64,13 @@ export async function rpc<T>(method: string, params: unknown[]): Promise<T> {
     });
   } catch {
     // 通信エラーの原因（cause）には URL（= キー）が入りうる。握って、URL を含まない文言に置き換える
+    fail("network");
     throw new Error("Solana RPC unreachable");
   }
-  if (!res.ok) throw new Error(`Solana RPC ${res.status}`);
+  if (!res.ok) {
+    fail(`http ${res.status}`);
+    throw new Error(`Solana RPC ${res.status}`);
+  }
   const j = (await res.json().catch(() => ({}))) as { result?: T; error?: { message?: string } };
   if (j.error || j.result === undefined) throw new Error(`Solana RPC: ${redact(j.error?.message ?? "empty")}`);
   rg.__rpcOkAt = Date.now();
