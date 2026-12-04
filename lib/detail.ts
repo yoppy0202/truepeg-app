@@ -2,7 +2,7 @@
 import { cgGet } from "./coingecko";
 import { judge, type Judgement } from "./band";
 import { perShare, qualityFlags } from "./fairvalue";
-import { quoteSellRaw, sellAmountRaw, summarizeQuote, type SellQuote } from "./jupiter";
+import { quoteSellRaw, sellAmountRaw, summarizeQuote, type QuoteResult, type SellQuote } from "./jupiter";
 import { mintInfos, snapshotStore } from "./board";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { parsePool } from "./snapshot";
@@ -130,7 +130,8 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   const notes: { sell1k: string | null; sell10k: string | null } = { sell1k: null, sell10k: null };
   if (info && m && main?.price) {
     for (const usd of [1000, 10_000]) {
-      const r = await quoteSellRaw(entry.mint, sellAmountRaw(usd, main.price, info.decimals));
+      // 全体の上限（Busy）などで取れなくても、詳細ページ全体は落とさず、この行だけ Quote unavailable にする
+      const r: QuoteResult = await quoteSellRaw(entry.mint, sellAmountRaw(usd, main.price, info.decimals)).catch(() => ({ out: null, reason: "unavailable" as const }));
       const q = r.out === null ? null : summarizeQuote(usd, r.out, main.price, info.decimals, m, ref?.price ?? null);
       if (usd === 1000) {
         sell1k = q;

@@ -79,7 +79,7 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
   };
 }
 
-export type QuoteOutcome = { ok: true; quote: SizeQuote } | { ok: false; reason: "No route at this size" | "Quote unavailable" };
+export type QuoteOutcome = { ok: true; quote: SizeQuote } | { ok: false; reason: "No route at this size" | "Quote unavailable"; /** 失敗の種別（記録・調査用） */ why?: string };
 
 /** ある額の見積もり 1 件。Sell はトークン → USDC、Buy は USDC → トークン */
 export async function quoteSize(ticker: string, side: Side, usd: number): Promise<QuoteOutcome | null> {
@@ -88,15 +88,15 @@ export async function quoteSize(ticker: string, side: Side, usd: number): Promis
   const { row } = found;
   const info = (await mintInfos([row.mint])).get(row.mint);
   const m = info?.multiplier ?? row.multiplier;
-  if (!info || !m || !row.poolPrice) return { ok: false, reason: "Quote unavailable" };
+  if (!info || !m || !row.poolPrice) return { ok: false, reason: "Quote unavailable", why: !info ? "no mint info" : !m ? "no multiplier" : "no pool price" };
   const refPrice = row.reference?.price ?? null;
   if (side === "sell") {
     const raw = sellAmountRaw(usd, row.poolPrice, info.decimals);
     const r = await quoteSellRaw(row.mint, raw);
-    if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable" };
+    if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable", why: r.why };
     return { ok: true, quote: summarizeSell(usd, raw, r.out, info.decimals, m, refPrice, row.perShare) };
   }
   const r = await quoteBuyRaw(row.mint, Math.round(usd * 1e6));
-  if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable" };
+  if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable", why: r.why };
   return { ok: true, quote: summarizeBuy(usd, r.out, info.decimals, m, refPrice, row.perShare) };
 }
