@@ -35,6 +35,8 @@ export type TokenDetail = {
   asOf: number;
   /** 今回の取得に失敗して前回の組を使っている */
   stale: boolean;
+  /** 先物の参照が取れていない。参照価格との比較だけ unavailable（プール・倍率・見積もりは出す） */
+  refUnavailable: boolean;
   pools: PoolRow[];
   /** 残高 $10k 以上で直近 1 時間に約定があるプールだけでの 1 株あたり価格の最大 − 最小（USD と bps）。該当が 1 件以下なら null（比較できるプールが無い） */
   poolSpread: { usd: number; bps: number; n: number } | null;
@@ -148,6 +150,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     mint: entry.mint,
     asOf: snap.asOf,
     stale: !fresh || pools.stale,
+    refUnavailable: (snap.refsState ?? "ok") === "unavailable",
     pools: rows,
     poolSpread: spreadOf(rows),
     reference: ref,

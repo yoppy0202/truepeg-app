@@ -85,7 +85,7 @@ function Row({ r, why }: { r: BoardRow; why?: boolean }) {
             {usd(r.reference.price)} <span className="dim" title={r.timeBps === null ? "quote age effect unknown" : undefined}>{pctRange(r.bandBps)}</span>
           </>
         ) : (
-          <span className="dim">no reference</span>
+          <span className="dim">{r.why === "reference temporarily unavailable" ? "unavailable" : "no reference"}</span>
         )}
       </td>
       <td><VerdictCell r={r} /></td>

@@ -270,6 +270,7 @@ export default function CheckPage() {
       {base && (
         <>
           <h2>Checks · {ran.current?.side === "buy" ? "Buy" : "Sell"} {base.ticker}</h2>
+          {base.refUnavailable && <p className="warn">Reference prices are temporarily unavailable. Pool data is shown without a verdict.</p>}
           <p className="sub">{base.attention} of {base.checks.length} checks need attention · Updated {new Date(base.asOf * 1000).toISOString().slice(11, 16)} UTC</p>
           <ul className="checks">
             {base.checks.map((c) => (

@@ -39,7 +39,7 @@ export async function mintInfos(mints: string[], nowSec = Math.floor(Date.now() 
 
 /** 現在の対象銘柄の組。store は 1 つだけ作って使い回す */
 export function snapshotStore(): SnapshotStore {
-  return (g.__snapStore ??= new SnapshotStore((now) => fetchSnapshot(g.__entries ?? [], now)));
+  return (g.__snapStore ??= new SnapshotStore((now, opts) => fetchSnapshot(g.__entries ?? [], now, opts)));
 }
 
 export async function buildBoard(now = Date.now()): Promise<Board> {
@@ -49,6 +49,9 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
   g.__entries = uni.entries;
 
   const { snap, fresh, reason } = await snapshotStore().get(now);
+  const refsState = snap.refsState ?? "ok";
+  if (refsState === "unavailable") warnings.push("Reference prices are temporarily unavailable. Pool data is shown without a verdict.");
+  if (refsState === "partial") warnings.push("Reference prices are incomplete right now. Tokens without enough futures markets show Not comparable.");
   if (!fresh) warnings.push(`${reason}; showing the last snapshot ${asOfLabel(snap.asOf)}`);
 
   let infos = new Map<string, MintInfo | null>();
@@ -100,7 +103,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
       deviationBps: dev,
       rawDeviationBps: deviationBps(poolPrice, ref),
       verdict: j.verdict,
-      why: j.why,
+      why: refsState === "unavailable" ? "reference temporarily unavailable" : j.why,
       bandBps: j.bandBps,
       exchangeBps: j.exchangeBps,
       timeBps: j.timeBps,
@@ -122,6 +125,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     notListed: uni.skipped,
     ledgerCount: uni.ledger.length,
     stale: !fresh,
+    refUnavailable: refsState === "unavailable",
     warnings,
     cgCalls: { today: callsToday(), limit: dailyLimit() },
   };

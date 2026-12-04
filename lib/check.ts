@@ -30,6 +30,8 @@ export type CheckBase = {
   mint: string;
   asOf: number;
   stale: boolean;
+  /** 先物の参照が取れていない（参照価格との比較だけ unavailable。見積もり・流動性・倍率は出す） */
+  refUnavailable: boolean;
   checks: CheckItem[];
   attention: number;
   /** 一覧と同じ判定（In line / Premium / Discount / Not comparable） */
@@ -41,10 +43,10 @@ export type CheckBase = {
   pricePerShare: number | null;
 };
 
-async function findRow(ticker: string): Promise<{ row: BoardRow; asOf: number; stale: boolean } | null> {
+async function findRow(ticker: string): Promise<{ row: BoardRow; asOf: number; stale: boolean; refUnavailable: boolean } | null> {
   const board = await buildBoard();
   const row = board.rows.find((r) => r.ticker.toLowerCase() === ticker.toLowerCase());
-  return row ? { row, asOf: board.asOf, stale: board.stale } : null;
+  return row ? { row, asOf: board.asOf, stale: board.stale, refUnavailable: board.refUnavailable } : null;
 }
 
 export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<CheckBase | null> {
@@ -69,6 +71,7 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
     mint: row.mint,
     asOf: found.asOf,
     stale: found.stale,
+    refUnavailable: found.refUnavailable,
     checks,
     attention: attentionCount(checks),
     verdict: verdictLabel(row.verdict, row.deviationBps),
