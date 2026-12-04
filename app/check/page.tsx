@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { LevelChip, VerdictChip } from "@/app/chip";
-import { Footer, Nav } from "@/app/nav";
+import { useT } from "@/app/i18n";
 import { Term } from "@/app/tip";
 import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
 import { pct, pctRange, usd } from "@/lib/format";
@@ -21,6 +21,7 @@ type Row = { usd: number; label: string; state: "loading" | "ok" | "none" | "err
 const usdSigned = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${usd(Math.abs(x))}`);
 
 export default function CheckPage() {
+  const { t, d: tr } = useT();
   const [tickers, setTickers] = useState<string[]>([]);
   const [token, setToken] = useState("STRCx");
   const [side, setSide] = useState<Side>("sell");
@@ -138,12 +139,12 @@ export default function CheckPage() {
       if (n) return setHoldNotice(n); // 直前の保有の一覧はそのまま残す
       if (!r.ok) {
         setHold(null);
-        setHoldErr(j.error === "invalid address" ? "That does not look like a Solana address" : (j.error ?? `HTTP ${r.status}`));
+        setHoldErr(j.error === "invalid address" ? t("chk.badAddr") : (j.error ?? `HTTP ${r.status}`));
       } else setHold(j);
     } catch (e) {
       setHoldErr((e as Error).message);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     fetch("/api/board", { cache: "no-store" })
@@ -179,56 +180,55 @@ export default function CheckPage() {
 
   return (
     <main>
-      <Nav />
-      <h1>Check a trade</h1>
-      <p className="sub">Facts and numbers to look at right before you swap. TruePeg does not tell you to buy, sell or wait.</p>
-      <p className="sub"><strong>TruePeg never asks you to connect a wallet. Paste an address; everything is read-only.</strong></p>
+      <h1>{t("chk.title")}</h1>
+      <p className="lead">{t("chk.sub")}</p>
 
+      <div className="panel">
       <div className="form">
         <label>
-          Token
+          {t("chk.token")}
           <select value={token} onChange={(e) => setToken(e.target.value)}>
             {(tickers.length ? tickers : [token]).map((t) => <option key={t}>{t}</option>)}
           </select>
         </label>
         <label>
-          Side
+          {t("chk.side")}
           <select value={side} onChange={(e) => setSide(e.target.value as Side)}>
-            <option value="sell">Sell</option>
-            <option value="buy">Buy</option>
+            <option value="sell">{t("chk.sell")}</option>
+            <option value="buy">{t("chk.buy")}</option>
           </select>
         </label>
         <label>
-          Amount (USD)
+          {t("chk.amount")}
           <input type="number" min={1} max={10000000} value={amount} onChange={(e) => setAmount(e.target.value)} />
         </label>
-        <button className="primary" disabled={busy || !valid} onClick={() => run(token, side, amountUsd)}>Check</button>
+        <button className="primary" disabled={busy || !valid} onClick={() => run(token, side, amountUsd)}>{t("chk.go")}</button>
       </div>
 
       <details className="not-listed" open={!!hold || !!addr}>
-        <summary>Optional: paste an address to pick from the xStocks it holds</summary>
+        <summary>{t("chk.paste")}</summary>
         <div className="row">
-          <input type="text" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Solana address" spellCheck={false} />
-          <button disabled={!addr.trim()} onClick={() => lookWallet(addr.trim())}>Show holdings</button>
-          <button onClick={() => { setAddr(SAMPLE_ADDRESS.address); lookWallet(SAMPLE_ADDRESS.address); }}>Try the sample</button>
+          <input type="text" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder={t("chk.addr.ph")} spellCheck={false} />
+          <button disabled={!addr.trim()} onClick={() => lookWallet(addr.trim())}>{t("chk.holdings")}</button>
+          <button onClick={() => { setAddr(SAMPLE_ADDRESS.address); lookWallet(SAMPLE_ADDRESS.address); }}>{t("chk.sample")}</button>
         </div>
-        <p className="notes">Addresses you paste are used for one read and are not stored.</p>
-        <p className="notes">Sample = {SAMPLE_ADDRESS.label}</p>
-        {holdNotice && <p className="warn">{holdNotice}</p>}
+        <p className="notes">{t("chk.notStored")}</p>
+        <p className="notes">{t("chk.sampleIs", { label: SAMPLE_ADDRESS.label })}</p>
+        {holdNotice && <p className="warn">{tr(holdNotice)}</p>}
         {holdErr && <p className="bad">{holdErr}</p>}
         {hold && (hold.holdings.length === 0 ? (
-          <p className="dim">No genuine xStocks found at this address.</p>
+          <p className="dim">{t("chk.noHold")}</p>
         ) : (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Token</th>
+                  <th>{t("chk.token")}</th>
                   <th><Term t="Onchain balance" /></th>
                   <th><Term t="Multiplier" /></th>
                   <th><Term t="Displayed balance (shares)" /></th>
-                  <th>Value at pool price</th>
-                  <th>Value at reference price</th>
+                  <th>{t("chk.col.vpool")}</th>
+                  <th>{t("chk.col.vref")}</th>
                   <th />
                 </tr>
               </thead>
@@ -240,7 +240,7 @@ export default function CheckPage() {
                     <td>{h.multiplier === null ? "—" : h.multiplier.toFixed(5)}</td>
                     <td>{h.shares === null ? "—" : h.shares.toLocaleString("en-US", { maximumFractionDigits: 6 })}</td>
                     <td>{usd(h.valuePool)}</td>
-                    <td>{h.valueRef === null ? <span className="dim">no reference</span> : usd(h.valueRef)}</td>
+                    <td>{h.valueRef === null ? <span className="dim">{t("chk.noRef")}</span> : usd(h.valueRef)}</td>
                     <td>
                       <button
                         disabled={busy || h.valuePool === null || h.valuePool < 1}
@@ -252,7 +252,7 @@ export default function CheckPage() {
                           run(h.ticker, "sell", v);
                         }}
                       >
-                        Check
+                        {t("chk.go")}
                       </button>
                     </td>
                   </tr>
@@ -262,76 +262,75 @@ export default function CheckPage() {
           </div>
         ))}
       </details>
+      </div>
 
-      {notice && <p className="warn">{notice}</p>}
+      {notice && <p className="warn">{tr(notice)}</p>}
       {err && <p className="bad">{err}</p>}
-      {busy && !base && !err && <p className="dim">Loading…</p>}
+      {busy && !base && !err && <p className="dim">{t("common.loading")}</p>}
 
       {base && (
         <>
-          <h2>Checks · {ran.current?.side === "buy" ? "Buy" : "Sell"} {base.ticker}</h2>
-          {base.refUnavailable && <p className="warn">Reference prices are temporarily unavailable. Pool data is shown without a verdict.</p>}
-          <p className="sub">{base.attention} of {base.checks.length} checks need attention · Updated {new Date(base.asOf * 1000).toISOString().slice(11, 16)} UTC</p>
+          <div className="head-row" style={{ marginTop: "var(--s6)" }}>
+            <h2 style={{ margin: 0 }}>{t("chk.head", { side: ran.current?.side === "buy" ? t("chk.buy") : t("chk.sell"), t: base.ticker, amt: usd(ran.current?.usd ?? 0, 0) })}</h2>
+            <span className="dim">{t("chk.attention", { n: base.attention, m: base.checks.length, t: new Date(base.asOf * 1000).toISOString().slice(11, 16) })}</span>
+          </div>
+          {base.refUnavailable && <p className="warn">{t("tok.noVerdict")}</p>}
           <ul className="checks">
             {base.checks.map((c) => (
               <li key={c.key}>
-                <LevelChip level={c.level} />
-                <span className="name">{c.name}</span>
-                <span className="dim">{c.reason}</span>
+                <span><LevelChip level={c.level} /></span>
+                <span className="name">{tr(c.name)}</span>
+                <span className="dim">{tr(c.reason)}</span>
               </li>
             ))}
           </ul>
-          <p className="more">Thresholds for each check: <Link href="/method">How it works</Link>.</p>
+          <p className="more">{t("chk.thresholds")} <Link href="/method">{t("nav.method")}</Link>.</p>
 
-          <h2>Cost at this size</h2>
+          <h2>{t("chk.cost")}</h2>
           {mine?.state === "ok" && mine.quote ? (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Size</th>
-                    <th>{mine.quote.side === "sell" ? "You receive" : "You pay"}</th>
-                    {mine.quote.side === "buy" && <th>You receive</th>}
-                    <th>Price per share</th>
-                    <th>Reference price</th>
-                    <th><Term t="Price impact" /></th>
-                    <th><Term t="vs reference price" /></th>
-                    <th><Term t="Premium / Discount" /></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>{usd(mine.quote.usd, 0)}</td>
-                    <td>{usd(mine.quote.usdc)}</td>
-                    {mine.quote.side === "buy" && <td>{mine.quote.shares.toFixed(4)} sh</td>}
-                    <td>{usd(mine.quote.pricePerShare)}</td>
-                    <td>{usd(base.referencePrice)}</td>
-                    <td>{pct(mine.quote.impactBps)}</td>
-                    <td>{pct(mine.quote.costBps)} ({usdSigned(mine.quote.costUsd)})</td>
-                    <td>
-                      <span className="verdict">
-                        <VerdictChip label={base.verdict} />
-                        {base.verdict !== "Not comparable" && <span>{pct(base.deviationBps)} ({pctRange(base.bandBps)})</span>}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+            <div className="cards-row" style={{ marginTop: "var(--s3)" }}>
+              <div className="stat compact">
+                <div className="k">{mine.quote.side === "sell" ? t("chk.receive") : t("chk.pay")}</div>
+                <div className="v">{usd(mine.quote.usdc)}</div>
+                <div className="n">{t("chk.card.perShare", { p: usd(mine.quote.pricePerShare) })}{mine.quote.side === "buy" && ` · ${t("chk.receive")} ${mine.quote.shares.toFixed(4)}`}</div>
+              </div>
+              <div className="stat compact">
+                <div className="k"><Term t="Price impact" /></div>
+                <div className="v">{pct(mine.quote.impactBps)}</div>
+                <div className="n">{t("chk.card.impact.n")}</div>
+              </div>
+              <div className="stat compact">
+                <div className="k"><Term t="vs reference price" /></div>
+                <div className="v">{pct(mine.quote.costBps)}</div>
+                <div className="n">
+                  {usdSigned(mine.quote.costUsd)} · {t("chk.col.ref")} {usd(base.referencePrice)}{" "}
+                  <span className="verdict">
+                    <VerdictChip label={base.verdict} />
+                    {base.verdict !== "Not comparable" && <span>{pct(base.deviationBps)} ({pctRange(base.bandBps)})</span>}
+                  </span>
+                </div>
+              </div>
             </div>
           ) : mine?.state === "loading" ? (
-            <p className="dim">Getting a Jupiter quote…</p>
+            <p className="dim">{t("chk.getting")}</p>
           ) : (
             <p className="dim">
-              {rowText(mine?.state ?? "error")}
-              {mine?.state === "error" && <> <button onClick={() => retryRow(mine.usd)}>Try again</button></>}
+              {tr(rowText(mine?.state ?? "error"))}
+              {mine?.state === "error" && <> <button onClick={() => retryRow(mine.usd)}>{t("common.tryAgain")}</button></>}
             </p>
           )}
 
-          <h2>Size ladder</h2>
+          <h2>{t("chk.ladder")}</h2>
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Size</th><th>{ran.current?.side === "buy" ? "You pay" : "You receive"}</th><th>Price per share</th><th><Term t="Price impact" /></th><th><Term t="vs reference price" /></th></tr>
+                <tr>
+                  <th scope="col">{t("chk.col.size")}</th>
+                  <th scope="col">{ran.current?.side === "buy" ? t("chk.pay") : t("chk.receive")}</th>
+                  <th scope="col"><Term t="Price per share" /></th>
+                  <th scope="col"><Term t="Price impact" /></th>
+                  <th scope="col"><Term t="vs reference price" /></th>
+                </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
@@ -346,8 +345,8 @@ export default function CheckPage() {
                       </>
                     ) : (
                       <td colSpan={4} className="dim">
-                        {rowText(r.state)}
-                        {r.state === "error" && <> <button onClick={() => retryRow(r.usd)}>Try again</button></>}
+                        {tr(rowText(r.state))}
+                        {r.state === "error" && <> <button onClick={() => retryRow(r.usd)}>{t("common.tryAgain")}</button></>}
                       </td>
                     )}
                   </tr>
@@ -357,19 +356,14 @@ export default function CheckPage() {
           </div>
           {complete && (
             <p>
-              Largest size with price impact under {THRESHOLDS.ladderPct.toFixed(2)}%: <strong>{best === null ? "none of the sizes checked" : usd(best, 0)}</strong>
-              {rows.some((r) => r.state === "error") && <span className="dim"> (some sizes could not be quoted; try them again)</span>}
+              {t("chk.largest", { x: `${THRESHOLDS.ladderPct.toFixed(2)}%` })} <strong>{best === null ? t("chk.largest.none") : usd(best, 0)}</strong>
+              {rows.some((r) => r.state === "error") && <span className="dim"> {t("chk.largest.some")}</span>}
             </p>
           )}
-          <p className="notes">
-            Price impact is the quote&apos;s price per share against the main pool&apos;s current price per share, so this line shows only the effect of size. Quotes are one at a time from Jupiter and can take several seconds.
-          </p>
-          <p className="notes">
-            Quotes are reference values and do not guarantee a fill. This is not financial advice. Futures are not the spot fair price of a stock; they are a 24/7 reference.
-          </p>
+          <p className="notes">{t("chk.note1")}</p>
+          <p className="notes">{t("chk.note2")}</p>
         </>
       )}
-      <Footer />
     </main>
   );
 }

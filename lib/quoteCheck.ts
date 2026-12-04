@@ -10,7 +10,8 @@ export { QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK
 /** 判定の確かめ。
  *  - in-line: 見積もりの中央が範囲（band）の内側 → In line（プール価格が古い）
  *  - confirmed: 中央が、プール価格の差と同じ向きに範囲の外 → Premium / Discount（見積もりで確認済み）
- *  - unconfirmed: 見積もりが取れない・経路なし・向きが逆 → 判定はそのまま出すが「unconfirmed」
+ *  - unconfirmed: 見積もりが取れない・経路なし → 判定はそのまま出すが「unconfirmed」
+ *  - disagree: 見積もりは取れたが、中央がプール価格と逆向きに範囲の外 → 判定は出さない（Not comparable。理由 pool price and quote disagree）
  *  mid の差は、見積もりの中央と参照価格の差（bps）。一覧の % はこの値を出す */
 export function decideByQuote(poolDevBps: number, bandBps: number, refPrice: number, sellPerShare: number | null, buyPerShare: number | null): QuoteCheck {
   if (sellPerShare === null || buyPerShare === null || !(refPrice > 0)) {
@@ -18,11 +19,11 @@ export function decideByQuote(poolDevBps: number, bandBps: number, refPrice: num
   }
   const mid = (sellPerShare + buyPerShare) / 2;
   const midDev = (mid / refPrice - 1) * 1e4;
-  const state = Math.abs(midDev) <= bandBps ? "in-line" : Math.sign(midDev) === Math.sign(poolDevBps) ? "confirmed" : "unconfirmed";
+  const state = Math.abs(midDev) <= bandBps ? "in-line" : Math.sign(midDev) === Math.sign(poolDevBps) ? "confirmed" : "disagree";
   return { state, sellPerShare, buyPerShare, midPerShare: mid, midDeviationBps: midDev };
 }
 
-export { QUOTE_NOTE_IN_LINE } from "./quoteNotes";
+export { QUOTE_NOTE_IN_LINE, WHY_DISAGREE } from "./quoteNotes";
 
 /** 確かめた結果（1 株あたりの実効価格）。キャッシュするのは成功と経路なしだけ（失敗はキャッシュしない） */
 type Cached = { at: number; sell: number | null; buy: number | null };

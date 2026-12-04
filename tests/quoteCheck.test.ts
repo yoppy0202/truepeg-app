@@ -21,10 +21,15 @@ describe("見積もりでの確かめ（decideByQuote）: 3 通り + 取れな�
     expect(up.state).toBe("confirmed");
     expect(up.midDeviationBps).toBeGreaterThan(band);
   });
-  it("見積もりが取れない（Sell か Buy が null）→ unconfirmed。向きが逆でも unconfirmed", () => {
+  it("見積もりが取れない（Sell か Buy が null）→ unconfirmed", () => {
     expect(decideByQuote(-200, band, REF, null, 283).state).toBe("unconfirmed");
     expect(decideByQuote(-200, band, REF, 283, null).midDeviationBps).toBeNull();
-    expect(decideByQuote(-200, band, REF, 290, 291).state).toBe("unconfirmed"); // 中央は範囲の外だがプールの差と逆向き
+  });
+  it("指示 16 の 6: 中央が範囲の外で、プール価格と逆向き → disagree（判定を出さない。以前は unconfirmed）", () => {
+    const d = decideByQuote(-200, band, REF, 290, 291);
+    expect(d.state).toBe("disagree");
+    expect(d.midDeviationBps).toBeGreaterThan(band);
+    expect(decideByQuote(200, band, REF, 270, 271).state).toBe("disagree");
   });
   it("境界: 中央の差がちょうど band なら in-line", () => {
     const edge = REF * (1 + band / 1e4);
@@ -145,9 +150,13 @@ describe("applyQuoteChecks: 行の判定と % の出どころ", () => {
     g.__qcheck.cache.set("A", { at: t, sell: 99.9, buy: 100.1 });
     g.__qcheck.cache.set("C", { at: t, sell: 97.4, buy: 97.6 });
     g.__qcheck.cache.set("U", { at: t, sell: null, buy: null });
-    const rows = [row("A", -200, 3e6), row("C", -250, 2e6), row("U", -220, 1e6)] as never as import("@/lib/types").BoardRow[];
-    applyQuoteChecks(rows, infos("A", "C", "U"), t);
-    const [a, c, u] = rows;
+    g.__qcheck.cache.set("D", { at: t, sell: 104.9, buy: 105.1 }); // プールは −230 なのに見積もりは +500: 逆向き
+    const rows = [row("A", -200, 3e6), row("C", -250, 2e6), row("U", -220, 1e6), row("D", -230, 9e5)] as never as import("@/lib/types").BoardRow[];
+    applyQuoteChecks(rows, infos("A", "C", "U", "D"), t);
+    const [a, c, u, dd] = rows;
+    expect(dd.quote?.state).toBe("disagree");
+    expect(dd.verdict).toBe("not comparable");
+    expect(dd.why).toBe("pool price and quote disagree");
     expect(a.quote?.state).toBe("in-line");
     expect(a.verdict).toBe("in band");
     expect(a.stalePoolPrice).toBe(true);

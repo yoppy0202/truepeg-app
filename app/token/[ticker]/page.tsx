@@ -1,39 +1,106 @@
 "use client";
 
+import Link from "next/link";
 import { use, useEffect, useState } from "react";
-import { QUOTE_NOTE_IN_LINE } from "@/lib/quoteNotes";
+import { VerdictChip } from "@/app/chip";
+import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { CopyAddress, PoolLink } from "@/app/poolLink";
-import { dexName, displayPoolName } from "@/lib/poolLinks";
-import { Footer, Nav } from "@/app/nav";
 import { Term } from "@/app/tip";
 import { verdictLabel } from "@/lib/band";
 import { ageLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
 import { limitNotice } from "@/lib/limitNotice";
-import { NO_ROUTE_TEXT, UNAVAILABLE_TEXT } from "@/lib/quoteRow";
 import { MIN_BAND_BPS } from "@/lib/params";
+import { dexName, displayPoolName } from "@/lib/poolLinks";
+import { NO_ROUTE_TEXT } from "@/lib/quoteRow";
+import { bandPosition } from "@/lib/withinBand";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
 
-function Quote({ label, q, note, ref0 }: { label: string; q: SellQuote | null; note: string | null; ref0: number | null }) {
+type TT = ReturnType<typeof useT>;
+
+function Quote({ label, q, note, ref0, tt }: { label: string; q: SellQuote | null; note: string | null; ref0: number | null; tt: TT }) {
   return (
     <tr>
       <td>{label}</td>
       {q ? (
         <>
           <td>{usd(q.received)}</td>
-          <td>{q.shares.toFixed(4)} sh</td>
+          <td>{q.shares.toFixed(4)}</td>
           <td>{usd(q.receivedPerShare)}</td>
           <td className={q.diffVsRefBps !== null && q.diffVsRefBps < 0 ? "bad" : ""}>{ref0 ? pct(q.diffVsRefBps) : "—"}</td>
         </>
       ) : (
-        <td colSpan={4} className="dim">{note === "insufficient liquidity" ? NO_ROUTE_TEXT : UNAVAILABLE_TEXT}</td>
+        <td colSpan={4} className="dim">{tt.d(note === "insufficient liquidity" ? NO_ROUTE_TEXT : "Quote unavailable — try again")}</td>
       )}
     </tr>
   );
 }
 
+function Stat({ k, v, n, title }: { k: string; v: string; n: string; title?: string }) {
+  return (
+    <div className="stat compact" title={title}>
+      <div className="k">{k}</div>
+      <div className="v">{v}</div>
+      <div className="n">{n}</div>
+    </div>
+  );
+}
+
+/** 大きな帯: 参照価格を中央、信頼幅を帯にして、見積もりの中央（塗りの点）とプール価格（破線の点）を置く */
+function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
+  const { t } = tt;
+  const band = d.judgement?.bandBps ?? null;
+  const poolDev = d.poolDeviationBps ?? d.deviationBps;
+  const quoteDev = d.executable?.midDeviationBps ?? null;
+  const pp = bandPosition(poolDev, band);
+  const qp = bandPosition(quoteDev, band);
+  if (band === null || (pp === null && qp === null)) return null;
+  const line =
+    d.quoteCheck?.state === "in-line"
+      ? t("q.inLineNote")
+      : d.quoteCheck?.state === "confirmed"
+        ? t("tok.band.confirmed")
+        : d.quoteCheck?.state === "unconfirmed"
+          ? t("tok.band.unconfirmed")
+          : d.quoteCheck?.state === "disagree"
+            ? t("q.disagree")
+            : null;
+  const aria = t("tok.band.aria", { q: quoteDev === null ? "—" : pct(quoteDev), p: poolDev === null ? "—" : pct(poolDev), b: pctAbs(band) });
+  return (
+    <div className="bigband">
+      {line && <div className="verdict-line">{line}</div>}
+      <div className="scale" role="img" aria-label={aria}>
+        <span className="track" />
+        <span className="zone" />
+        <span className="mid" />
+        {pp !== null && <span className="pt pool" style={{ left: `${pp}%` }} />}
+        {qp !== null && <span className="pt quote" style={{ left: `${qp}%` }} />}
+      </div>
+      <div className="legend">
+        <span><i className="z" />{t("tok.band.legendZ")}</span>
+        <span><i className="q" />{t("tok.band.legendQ")}</span>
+        <span><i className="p" />{t("tok.band.legendP")}</span>
+      </div>
+      {d.judgement && (
+        <p className="notes">
+          {t("tok.conf", {
+            b: pctRange(d.judgement.bandBps),
+            min: pctAbs(MIN_BAND_BPS),
+            x: d.judgement.exchangeBps === null ? "—" : pctRange(d.judgement.exchangeBps),
+            t: d.judgement.timeBps === null ? t("tok.unknown") : pctRange(d.judgement.timeBps),
+            age: ageLabel(d.reference?.ageSec),
+            last: tt.d(lastTradeLabel(d.mainLastTrade as never)),
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function TokenPage({ params }: { params: Promise<{ ticker: string }> }) {
+  const tt = useT();
+  const { t, d: tr } = tt;
   const { ticker } = use(params);
   const [d, setD] = useState<TokenDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -64,81 +131,87 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
 
   const ref = d?.reference ?? null;
   const m = d?.multiplier ?? null;
+  const label = d?.judgement ? verdictLabel(d.judgement.verdict, d.deviationBps) : null;
+  const poolPriceShown = ref && d && d.poolDeviationBps !== null ? ref.price * (1 + d.poolDeviationBps / 1e4) : null;
   return (
     <main>
-      <Nav />
-      <h1>{decodeURIComponent(ticker)}</h1>
+      <div className="head-row">
+        <h1 translate="no">{decodeURIComponent(ticker)}</h1>
+        {d?.name && <span className="dim" translate="no">{d.name}</span>}
+        {label && <VerdictChip label={label} checked={d?.quoteCheck?.state === "in-line" || d?.quoteCheck?.state === "confirmed"} />}
+        {d?.judgement && d.quoteCheck?.state === "in-line" && <span className="badge" title={t("q.inLineNote")}>{t("flag.stalePool")}</span>}
+        {d?.quoteCheck?.state === "unconfirmed" && <span className="badge" title={t("q.unconfirmed.tip")}>{t("q.unconfirmed")}</span>}
+        <span className="spacer" />
+        {d && <a className="btn" href={`/check?token=${encodeURIComponent(d.ticker)}&side=sell&amount=10000`}>{t("tok.check")}</a>}
+      </div>
       {notice && (
         <p className="warn">
-          {notice} <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+          {tr(notice)} <button onClick={() => setAttempt((n) => n + 1)}>{t("common.tryAgain")}</button>
         </p>
       )}
       {missing && (
         <p className="warn">
-          {missing} <a href="/">Back to the Board</a>
+          {missing === "This token is not tracked on TruePeg." ? t("tok.notTracked") : missing} <Link href="/">{t("common.backBoard")}</Link>
         </p>
       )}
-      {err && <p className="bad">Failed to load: {err}</p>}
-      {!d && !err && !notice && !missing && <p className="dim">Loading… (sell quotes take a few seconds)</p>}
+      {err && <p className="bad">{t("common.failed", { e: err })}</p>}
+      {!d && !err && !notice && !missing && <p className="dim">{t("tok.loading")}</p>}
       {d && (
         <>
           <p className="sub" title={d.mint}>
-            mint {d.mint.slice(0, 8)}…{d.mint.slice(-6)} · Updated {hhmm(d.asOf)} UTC{d.stale && " (refresh failed; showing the last data)"} · <a href={`/check?token=${encodeURIComponent(d.ticker)}&side=sell&amount=10000`}>Check a trade</a>
-          </p>
-
-          <h2><Term t="Multiplier" /></h2>
-          <p>
-            Current multiplier <strong>{m ? m.effective.toFixed(5) : "—"}</strong>
-            {m?.pending && m.next && (
-              <span className="warn"> · <Term t="Next multiplier" /> {m.next.toFixed(5)}, effective {new Date(m.effectiveAt * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC</span>
+            {t("tok.mint")} <span translate="no">{d.mint.slice(0, 8)}…{d.mint.slice(-6)}</span> · <Term t="Multiplier" /> {m ? m.effective.toFixed(5) : "—"}
+            {m?.pending && m.next ? (
+              <span className="warn"> · <Term t="Next multiplier" /> {t("tok.mult.nextLine", { n: m.next.toFixed(5), t: new Date(m.effectiveAt * 1000).toISOString().slice(0, 16).replace("T", " ") })}</span>
+            ) : (
+              m && <span> · {t("tok.mult.none")}</span>
             )}
-            {m && !m.pending && <span className="dim"> · next multiplier: none</span>}
+            {" · "}{t("common.updated", { t: hhmm(d.asOf) })}{d.stale && ` ${t("tok.refreshFailed")}`}
           </p>
 
-          <h2><Term t="Premium / Discount" /></h2>
           {d.refUnavailable ? (
-            <p className="warn">Reference prices are temporarily unavailable. Pool data is shown without a verdict.</p>
-          ) : d.judgement ? (
-            <p>
-              <strong>{verdictLabel(d.judgement.verdict, d.deviationBps)}</strong>
-              {d.deviationBps !== null && <> · {pct(d.deviationBps)} vs the reference price</>}
-              {d.judgement.why && <span className="dim"> · {d.judgement.why}</span>}
-              <br />
-              <span className="dim">
-                <Term t="Confidence" /> {pctRange(d.judgement.bandBps)} = max({pctAbs(MIN_BAND_BPS)}, spread across exchanges) {d.judgement.exchangeBps === null ? "—" : pctRange(d.judgement.exchangeBps)} + quote age effect {d.judgement.timeBps === null ? "unknown" : pctRange(d.judgement.timeBps)}.
-                Quote age {ageLabel(ref?.ageSec)} · last trade in the main pool: {lastTradeLabel(d.mainLastTrade as never)}.
-              </span>
-            </p>
+            <p className="warn">{t("tok.noVerdict")}</p>
           ) : (
-            <p className="dim">Not comparable</p>
+            <>
+              <div className="cards-row">
+                <Stat k={t("tok.card.ref")} v={ref ? usd(ref.price) : "—"} n={t("tok.card.ref.n", { age: ageLabel(ref?.ageSec) })} />
+                <Stat
+                  k={t("tok.card.exec")}
+                  v={d.executable?.mid != null ? usd(d.executable.mid) : "—"}
+                  n={d.executable ? t("tok.card.exec.n", { sell: usd(d.executable.sell), buy: usd(d.executable.buy) }) : "—"}
+                  title={d.executable?.midDeviationBps != null ? pct(d.executable.midDeviationBps) : undefined}
+                />
+                <Stat
+                  k={t("tok.card.pool")}
+                  v={poolPriceShown !== null ? usd(poolPriceShown) : "—"}
+                  n={t("tok.card.pool.n", { p: d.poolDeviationBps !== null ? pct(d.poolDeviationBps) : d.deviationBps !== null ? pct(d.deviationBps) : "—", t: tr(lastTradeLabel(d.mainLastTrade as never)) })}
+                />
+              </div>
+              <BigBand d={d} tt={tt} />
+              {d.judgement?.why && <p className="dim">{tr(d.judgement.why)}</p>}
+            </>
           )}
 
-          {d.executable && (
-            <p>
-              <strong>Executable price ($1,000 quote)</strong>: Sell {usd(d.executable.sell)} · Buy {usd(d.executable.buy)} per share
-              {d.executable.midDeviationBps !== null && <> · midpoint {pct(d.executable.midDeviationBps)} vs the reference</>}
-              <br />
-              <span className="dim">
-                Reference {ref ? usd(ref.price) : "—"} · pool price {ref && d.poolDeviationBps !== null ? usd(ref.price * (1 + d.poolDeviationBps / 1e4)) : "—"} per share{d.poolDeviationBps !== null && <> ({pct(d.poolDeviationBps)} vs the reference)</>}.
-                {d.quoteCheck?.state === "in-line" && <> {QUOTE_NOTE_IN_LINE}</>}
-                {d.quoteCheck?.state === "confirmed" && <> Confirmed by quote: the % above is the quote midpoint against the reference, not the pool price.</>}
-                {d.quoteCheck?.state === "unconfirmed" && <> Unconfirmed: the quotes could not confirm the pool-price gap.</>}
-              </span>
-            </p>
-          )}
-
-          <h2>Pools</h2>
+          <h2>{t("tok.pools")}</h2>
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Pool</th><th>Address</th><th>DEX</th><th>Price (per token)</th><th><Term t="Price per share" /></th><th><Term t="Liquidity" /></th><th>24h volume</th><th><Term t="Txn (1h)" /></th></tr>
+                <tr>
+                  <th scope="col">{t("tok.col.pool")}</th>
+                  <th scope="col">{t("tok.col.addr")}</th>
+                  <th scope="col">{t("tok.col.dex")}</th>
+                  <th scope="col">{t("tok.col.price")}</th>
+                  <th scope="col"><Term t="Price per share" /></th>
+                  <th scope="col"><Term t="Liquidity" /></th>
+                  <th scope="col">{t("tok.col.vol")}</th>
+                  <th scope="col"><Term t="Txn (1h)" /></th>
+                </tr>
               </thead>
               <tbody>
                 {d.pools.map((p) => (
                   <tr key={p.address} className={p.counted ? "" : "dim"}>
-                    <td><PoolLink address={p.address}>{displayPoolName(p.name, d.mint)}</PoolLink></td>
-                    <td><CopyAddress address={p.address} /></td>
-                    <td>{dexName(p.dex)}</td>
+                    <td translate="no"><PoolLink address={p.address}>{displayPoolName(p.name, d.mint, t("pool.unnamed"))}</PoolLink></td>
+                    <td><CopyAddress address={p.address} label={t("pool.copyAria")} copy={t("pool.copy")} copied={t("pool.copied")} /></td>
+                    <td translate="no">{dexName(p.dex)}</td>
                     <td>{usd(p.price)}</td>
                     <td>{usd(p.perShare)}</td>
                     <td><Liq value={p.reserve} cg={p.cgReserve} state={p.liquidityState} /></td>
@@ -150,49 +223,59 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             </table>
           </div>
           <p className="notes">
-            {d.poolSpread
-              ? `Price spread across pools (${d.poolSpread.n} active pools with $10k+ liquidity, per share): highest − lowest = ${usd(d.poolSpread.usd)} (${pct(d.poolSpread.bps)})`
-              : "Price spread across pools: no comparable pools (needs 2 or more pools with $10k+ liquidity and a trade in the last hour)"}
-            . Greyed rows are excluded: under $10k of liquidity, or no trade in the last hour. Up to 20 pools, largest liquidity first.
+            {d.poolSpread ? t("tok.spread", { n: d.poolSpread.n, usd: usd(d.poolSpread.usd), pct: pct(d.poolSpread.bps) }) : t("tok.spread.none")}
+            {t("tok.spread.tail")}
           </p>
 
-          <h2>Reference price sources</h2>
+          <h2>{t("tok.sources")}</h2>
           {ref ? (
             <>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Market</th><th>Price</th><th>24h volume</th><th><Term t="Quote age" /></th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("tok.col.market")}</th>
+                      <th scope="col">{t("tok.col.p")}</th>
+                      <th scope="col">{t("tok.col.vol")}</th>
+                      <th scope="col"><Term t="Quote age" /></th>
+                    </tr>
+                  </thead>
                   <tbody>
                     {ref.components.map((c) => (
-                      <tr key={c.market}><td>{c.market}</td><td>{usd(c.price)}</td><td>{usd(c.volume24h, 0)}</td><td>{c.ageSec}s</td></tr>
+                      <tr key={c.market}><td translate="no">{c.market}</td><td>{usd(c.price)}</td><td>{usd(c.volume24h, 0)}</td><td>{c.ageSec}s</td></tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               <p className="notes">
-                Median {usd(ref.price)} · min {usd(ref.min)} · max {usd(ref.max)} · spread across exchanges {pctRange(ref.bandBps)} ·{" "}
-                <strong>quote age {ageLabel(ref.ageSec)}</strong> (median of the five). CoinGecko republishes each futures row about every 10 minutes, so the reference lags the live pool price.
-                Top 5 by volume of {ref.nFresh} perpetual markets that traded in the last 15 minutes.
+                {t("tok.sources.sum", { m: usd(ref.price), lo: usd(ref.min), hi: usd(ref.max), b: pctRange(ref.bandBps), age: ageLabel(ref.ageSec), n: ref.nFresh })}
               </p>
             </>
           ) : (
-            <p className="dim">No reference (no perpetual market traded in the last 15 minutes)</p>
+            <p className="dim">{t("tok.sources.none")}</p>
           )}
 
-          <h2>Sell quote (via Jupiter)</h2>
+          <h2>{t("tok.sell")}</h2>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Size</th><th>You receive</th><th>Shares</th><th><Term t="Price per share" /></th><th><Term t="vs reference price" /></th></tr></thead>
+              <thead>
+                <tr>
+                  <th scope="col">{t("tok.col.size")}</th>
+                  <th scope="col">{t("chk.receive")}</th>
+                  <th scope="col">{t("tok.col.shares")}</th>
+                  <th scope="col"><Term t="Price per share" /></th>
+                  <th scope="col"><Term t="vs reference price" /></th>
+                </tr>
+              </thead>
               <tbody>
-                <Quote label="$1,000" q={d.quotes.sell1k} note={d.quotes.notes.sell1k} ref0={ref?.price ?? null} />
-                <Quote label="$10,000" q={d.quotes.sell10k} note={d.quotes.notes.sell10k} ref0={ref?.price ?? null} />
+                <Quote label="$1,000" q={d.quotes.sell1k} note={d.quotes.notes.sell1k} ref0={ref?.price ?? null} tt={tt} />
+                <Quote label="$10,000" q={d.quotes.sell10k} note={d.quotes.notes.sell10k} ref0={ref?.price ?? null} tt={tt} />
               </tbody>
             </table>
           </div>
-          <p className="notes">A quote is a reference value at the moment of the request, not a guaranteed fill. Not financial advice. For another size or a buy quote, use Check a trade.</p>
+          <p className="notes">{t("tok.quoteNote")}</p>
         </>
       )}
-      <Footer />
     </main>
   );
 }

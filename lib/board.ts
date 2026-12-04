@@ -4,6 +4,7 @@ import { redact } from "./limits";
 import { callsToday, dailyLimit } from "./coingecko";
 import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
+import { WHY_DISAGREE } from "./quoteNotes";
 import { QUOTE_CHECK_MAX_ROWS, cachedCheck, decideByQuote, scheduleChecks, type CheckTarget } from "./quoteCheck";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
@@ -71,6 +72,9 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
       r.stalePoolPrice = true;
     } else if (q.state === "confirmed") {
       r.deviationBps = q.midDeviationBps;
+    } else if (q.state === "disagree") {
+      r.verdict = "not comparable";
+      r.why = WHY_DISAGREE;
     }
   });
   scheduleChecks(targets, now);
@@ -124,6 +128,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     const j = judge({ deviationBps: dev, reference: ref, changes: p?.changes ?? null, lastTrade: p?.lastTrade ?? null, thin: flags.thin, old: flags.old, empty: liq.state === "empty" });
     return {
       ticker: e.ticker,
+      name: e.name,
       mint: e.mint,
       poolAddress: e.poolAddress,
       poolName: e.poolName,

@@ -32,6 +32,8 @@ export type MarketState = "regular" | "extended" | "closed";
 export type UniverseEntry = {
   ticker: string;
   symbol: string;
+  /** CoinGecko の RWA 一覧の名前（会社名など）。無ければ未設定 */
+  name?: string;
   rwaId: string;
   mint: string;
   poolAddress: string;
@@ -40,7 +42,7 @@ export type UniverseEntry = {
 
 /** 範囲外の行を Jupiter の $1,000 の Sell・Buy の見積もり（1 株あたり、倍率を入れた値）で確かめた結果。pending = 背景で確認中 */
 export type QuoteCheck = {
-  state: "pending" | "in-line" | "confirmed" | "unconfirmed";
+  state: "pending" | "in-line" | "confirmed" | "unconfirmed" | "disagree";
   sellPerShare: number | null;
   buyPerShare: number | null;
   midPerShare: number | null;
@@ -50,6 +52,8 @@ export type QuoteCheck = {
 
 export type BoardRow = {
   ticker: string;
+  /** 会社名（CoinGecko の RWA 一覧の名前） */
+  name?: string;
   mint: string;
   poolAddress: string;
   poolName: string;

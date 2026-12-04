@@ -1,160 +1,217 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { VerdictChip } from "@/app/chip";
+import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
-import { PoolLink } from "@/app/poolLink";
-import { Footer, Nav } from "@/app/nav";
-import { Term } from "@/app/tip";
-import { gapCells, labelOf, splitRows, summarize } from "@/lib/boardView";
+import { TokenCell } from "@/app/tokenCell";
+import { WithinBand, bandAria } from "@/app/withinBand";
+import { gapCells, labelOf, summarize } from "@/lib/boardView";
 import { limitNotice } from "@/lib/limitNotice";
-import { ageLabel, durationLabel, hhmm, pctAbs, pctRange, usd } from "@/lib/format";
-import { MIN_BAND_BPS } from "@/lib/params";
-import { INTRO_HEADING, INTRO_SECOND, introExample } from "@/lib/intro";
+import { durationLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
+import { MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N } from "@/lib/params";
+import { introParts } from "@/lib/intro";
 import { marketInfo } from "@/lib/fairvalue";
-import { QUOTE_NOTE_IN_LINE } from "@/lib/quoteNotes";
+import type { VerdictLabel } from "@/lib/band";
+import type { Key } from "@/lib/i18n";
 import type { Board, BoardRow } from "@/lib/types";
 
-function remaining(sec: number): string {
-  return sec <= 0 ? "any moment" : `in ${durationLabel(sec / 60)}`;
-}
+type T = ReturnType<typeof useT>;
+type Filter = "all" | VerdictLabel;
+const FILTERS: { id: Filter; key: Key }[] = [
+  { id: "all", key: "board.f.all" },
+  { id: "In line", key: "v.inline" },
+  { id: "Premium", key: "v.premium" },
+  { id: "Discount", key: "v.discount" },
+  { id: "Not comparable", key: "v.na" },
+];
 
-function Flags({ r }: { r: BoardRow }) {
+/** 一覧の並び: 比較できる行（In line・Premium・Discount）が先、Not comparable が後。順序は元のまま */
+const ordered = (rows: BoardRow[]) => [...rows.filter((r) => labelOf(r) !== "Not comparable"), ...rows.filter((r) => labelOf(r) === "Not comparable")];
+
+const lastShort = (b: BoardRow["poolLastTrade"]) => (b === "over1h" ? ">1h" : b ? `≤${b}` : "—");
+
+function Flags({ r, t }: { r: BoardRow; t: T["t"] }) {
+  const nc = labelOf(r) === "Not comparable";
   return (
     <>
-      {r.liquidityState === "empty" && <span className="badge alert" title="Onchain liquidity is under 10% of the displayed figure. The pool holds almost nothing.">Empty pool</span>}
-      {r.thin && r.liquidityState !== "empty" && <span className="badge" title="Under $50k in the main pool. Prices here move easily and may not be tradable at size.">Low liquidity</span>}
-      {r.old && <span className="badge" title="Few recent trades: the pool price may be out of date. The price shown is the last trade, not a live quote.">Stale price</span>}
-      {r.stalePoolPrice && <span className="badge" title={QUOTE_NOTE_IN_LINE}>Stale pool price</span>}
-      {r.unreliable && <span className="badge alert" title="The pool's price per share is 20% or more away from the reference price.">Unreliable pool price</span>}
+      {!nc && r.liquidityState === "empty" && <span className="badge alert" title={t("flag.empty.tip")}>{t("flag.empty")}</span>}
+      {!nc && r.thin && r.liquidityState !== "empty" && <span className="badge" title={t("flag.thin.tip")}>{t("flag.thin")}</span>}
+      {!nc && r.old && <span className="badge" title={t("flag.stale.tip")}>{t("flag.stale")}</span>}
+      {r.stalePoolPrice && <span className="badge" title={t("q.inLineNote")}>{t("flag.stalePool")}</span>}
+      {r.unreliable && <span className="badge alert" title={t("flag.unreliable.tip")}>{t("flag.unreliable")}</span>}
     </>
   );
 }
 
-function PerShare({ r }: { r: BoardRow }) {
-  if (r.thinPool) return <span className="dim">liquidity too low</span>;
-  // 比較できない行の価格は、薄い色で出す（読み取る数字として強調しない）
-  return <span className={labelOf(r) === "Not comparable" ? "price-dim" : undefined}>{usd(r.perShare)}</span>;
+/** 行の注記（今ある情報を短く出す。新しい計算はしない） */
+function rowNote(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | null {
+  if (labelOf(r) === "Not comparable") {
+    if (r.liquidityState === "empty") return t("board.note.empty", { cg: usd(r.cgReserveUsd, 0), on: usd(r.reserveUsd, 0) });
+    if (r.why === "reference temporarily unavailable") return d(r.why);
+    return r.thinPool ? t("board.lowLiq") : d(r.why);
+  }
+  if (r.quote?.state === "in-line" && r.poolDeviationBps != null) return t("board.note.quote", { p: pct(r.poolDeviationBps) });
+  const m = r.multiplier?.effective;
+  if (m && (m >= 1.05 || m <= 0.95) && r.reference && r.rawDeviationBps !== null) {
+    return t(r.rawDeviationBps >= 0 ? "board.note.higher" : "board.note.lower", { n: pctAbs(r.rawDeviationBps) });
+  }
+  return null;
 }
 
-function VerdictCell({ r }: { r: BoardRow }) {
+function VerdictCell({ r, tt }: { r: BoardRow; tt: T }) {
+  const { t, d } = tt;
   const label = labelOf(r);
-  const { premium } = gapCells(r);
-  const tip =
-    label === "Not comparable"
-      ? (r.why ?? undefined)
-      : `Confidence ${pctRange(r.bandBps)} = max(${pctAbs(MIN_BAND_BPS)}, spread across exchanges) ${pctRange(r.exchangeBps)} + quote age effect ${pctRange(r.timeBps)}`;
+  const checked = r.quote?.state === "confirmed" || r.quote?.state === "in-line";
+  const note = rowNote(r, tt);
   return (
-    <span className={r.quote?.state === "unconfirmed" ? "verdict weak" : "verdict"} title={tip}>
-      <VerdictChip label={label} />
-      {label !== "Not comparable" && <span>{premium}</span>}
-      {r.quote?.state === "pending" && <span className="badge" title="Checking this verdict against a $1,000 Jupiter quote. It fills in shortly.">checking…</span>}
-      {(r.quote?.state === "confirmed" || r.quote?.state === "in-line") && <span className="badge" title={r.quote.state === "in-line" ? QUOTE_NOTE_IN_LINE : "Confirmed by a $1,000 Jupiter quote (Sell and Buy), not only the pool price. The % is the quote midpoint against the reference."}>quote-checked</span>}
-      {r.quote?.state === "unconfirmed" && <span className="badge" title="A $1,000 Jupiter quote could not confirm this verdict (no route, busy, or the quote points the other way).">unconfirmed</span>}
+    <span className={r.quote?.state === "unconfirmed" ? "verdict weak" : "verdict"} title={label === "Not comparable" ? d(r.why) : undefined}>
+      <VerdictChip label={label} checked={checked} />
+      {r.quote?.state === "pending" && <span className="badge" title={t("q.checking.tip")}>{t("q.checking")}</span>}
+      {checked && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{t("q.checked")}</span>}
+      {r.quote?.state === "unconfirmed" && <span className="badge" title={t("q.unconfirmed.tip")}>{t("q.unconfirmed")}</span>}
+      {note && <span className="rownote">{note}</span>}
     </span>
   );
 }
 
-function Head({ why }: { why?: boolean }) {
+function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
+  const nc = labelOf(r) === "Not comparable";
+  const a = bandAria(r.deviationBps, r.bandBps);
+  const inside = labelOf(r) === "In line";
+  return <WithinBand deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
+}
+
+function PerShare({ r, t }: { r: BoardRow; t: T["t"] }) {
+  if (r.thinPool) return <span className="dim">{t("board.lowLiq")}</span>;
+  // 比較できない行の価格は、薄い色で出す（読み取る数字として強調しない）
+  return <span className={labelOf(r) === "Not comparable" ? "price-dim" : undefined}>{usd(r.perShare)}</span>;
+}
+
+function VsCell({ r }: { r: BoardRow }) {
+  const { premium } = gapCells(r);
+  if (labelOf(r) === "Not comparable") return <span className="dim">—</span>;
   return (
-    <thead>
-      <tr>
-        <th>Token</th>
-        <th><Term t="Price per share" /></th>
-        <th><Term t="Reference price">Reference price ± confidence</Term></th>
-        <th><Term t="Premium / Discount" /></th>
-        <th><Term t="Without multiplier" /></th>
-        <th><Term t="Multiplier" /></th>
-        <th><Term t="Next multiplier" /></th>
-        <th><Term t="Liquidity" /></th>
-        <th><Term t="Quote age" /></th>
-        {why && <th style={{ textAlign: "left" }}>Why</th>}
-      </tr>
-    </thead>
+    <>
+      <span>{premium}</span> <span className="dim">{pctRange(r.bandBps)}</span>
+    </>
   );
 }
 
-function Row({ r, why }: { r: BoardRow; why?: boolean }) {
+function Row({ r, tt }: { r: BoardRow; tt: T }) {
+  const { t, d } = tt;
   const m = r.multiplier;
-  const { without } = gapCells(r);
   return (
     <tr>
-      <td title={r.mint}>
-        <Link href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></Link> <PoolLink address={r.poolAddress}><span className="sr-only">pool</span></PoolLink>
-        <Flags r={r} />
-      </td>
-      <td><PerShare r={r} /></td>
+      <td><TokenCell ticker={r.ticker} name={r.name} mint={r.mint} poolAddress={r.poolAddress} /><Flags r={r} t={t} /></td>
+      <td><PerShare r={r} t={t} /></td>
+      <td>{r.reference ? usd(r.reference.price) : <span className="dim">{r.why === "reference temporarily unavailable" ? t("board.unavail") : t("board.noRef")}</span>}</td>
+      <td><VsCell r={r} /></td>
+      <td><Within r={r} t={t} /></td>
+      <td className="left"><VerdictCell r={r} tt={tt} /></td>
+      <td><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} block /></td>
       <td>
-        {r.reference ? (
-          <>
-            {usd(r.reference.price)} <span className="dim" title={r.timeBps === null ? "quote age effect unknown" : undefined}>{pctRange(r.bandBps)}</span>
-          </>
-        ) : (
-          <span className="dim">{r.why === "reference temporarily unavailable" ? "unavailable" : "no reference"}</span>
-        )}
+        {m ? m.effective.toFixed(5) : <span className="dim">—</span>}
+        {m?.pending && m.next && <span className="co warn">{t("board.mult.next", { n: m.next.toFixed(5), d: durationLabel((r.secondsToChange ?? 0) / 60) })}</span>}
       </td>
-      <td><VerdictCell r={r} /></td>
-      <td className="weak" title="The gap you would see if the multiplier were ignored, as many trackers do.">{without}</td>
-      <td>{m ? m.effective.toFixed(5) : <span className="dim">—</span>}</td>
-      <td>
-        {m?.pending && m.next ? <span className="warn">{m.next.toFixed(5)} ({remaining(r.secondsToChange ?? 0)})</span> : <span className="dim">—</span>}
-      </td>
-      <td><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} /></td>
-      <td className="dim">{ageLabel(r.refAgeSec)}</td>
-      {why && <td className="wrap dim">{r.why ?? "—"}</td>}
+      <td className="dim" title={t("board.lastTrade.tip", { t: d(lastTradeLabel(r.poolLastTrade)) })}>{lastShort(r.poolLastTrade)}</td>
+      <td><Link href={`/check?token=${encodeURIComponent(r.ticker)}`}>{t("board.check")}</Link></td>
     </tr>
   );
 }
 
-function BoardTable({ rows, why }: { rows: BoardRow[]; why?: boolean }) {
+function BoardTable({ rows, tt }: { rows: BoardRow[]; tt: T }) {
+  const { t } = tt;
   return (
-    <div className={why ? "table-wrap board" : "table-wrap board fit"}>
+    <div className="table-wrap board">
       <table>
-        <Head why={why} />
-        <tbody>{rows.map((r) => <Row key={r.mint} r={r} why={why} />)}</tbody>
+        <thead>
+          <tr>
+            <th scope="col">{t("board.col.token")}</th>
+            <th scope="col">{t("board.col.perShare")}</th>
+            <th scope="col">{t("board.col.ref")}</th>
+            <th scope="col">{t("board.col.vs")}</th>
+            <th scope="col">{t("board.col.within")}</th>
+            <th scope="col" className="left">{t("board.col.verdict")}</th>
+            <th scope="col">{t("board.col.liq")}</th>
+            <th scope="col">{t("board.col.mult")}</th>
+            <th scope="col">{t("board.col.last")}</th>
+            <th scope="col">{t("board.col.check")}</th>
+          </tr>
+        </thead>
+        <tbody>{rows.map((r) => <Row key={r.mint} r={r} tt={tt} />)}</tbody>
       </table>
     </div>
   );
 }
 
-/** 狭い画面用: 1 銘柄 1 枚（Token・Price per share・判定と値・Liquidity） */
-function Cards({ rows }: { rows: BoardRow[] }) {
+/** 狭い画面用: 1 銘柄 1 枚 */
+function Cards({ rows, tt }: { rows: BoardRow[]; tt: T }) {
+  const { t } = tt;
   return (
     <div className="cards">
       {rows.map((r) => (
         <div className="card" key={r.mint}>
           <div className="top">
-            <span>
-              <Link href={`/token/${encodeURIComponent(r.ticker)}`}><strong>{r.ticker}</strong></Link> <PoolLink address={r.poolAddress}><span className="sr-only">pool</span></PoolLink>
-              <Flags r={r} />
-            </span>
-            <VerdictCell r={r} />
+            <span><TokenCell ticker={r.ticker} name={r.name} mint={r.mint} poolAddress={r.poolAddress} /><Flags r={r} t={t} /></span>
+            <VerdictCell r={r} tt={tt} />
           </div>
-          <div className="line"><span>Price per share</span><b><PerShare r={r} /></b></div>
-          <div className="line"><span>Reference price</span><b>{r.reference ? <>{usd(r.reference.price)} <span className="dim">{pctRange(r.bandBps)}</span></> : "—"}</b></div>
-          <div className="line"><span>Liquidity</span><b><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} /></b></div>
+          <div className="line"><span>{t("board.col.perShare")}</span><b><PerShare r={r} t={t} /></b></div>
+          <div className="line"><span>{t("board.col.ref")}</span><b>{r.reference ? usd(r.reference.price) : "—"}</b></div>
+          <div className="line"><span>{t("board.col.vs")}</span><b><VsCell r={r} /></b></div>
+          <div className="line"><span>{t("board.col.within")}</span><Within r={r} t={t} /></div>
+          <div className="line"><span>{t("board.col.liq")}</span><b><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} /></b></div>
+          <div className="line"><span>{t("board.col.check")}</span><Link href={`/check?token=${encodeURIComponent(r.ticker)}`}>{t("board.check")}</Link></div>
         </div>
       ))}
     </div>
   );
 }
 
-function Intro({ board }: { board: Board | null }) {
-  const example = board ? introExample(board.rows) : null;
+function Stat({ k, v, n }: { k: string; v: string; n: string }) {
   return (
-    <div className="intro">
-      <p>{example ?? (board ? "No live example is available right now (see the notice below)." : "Loading a live example…")}</p>
-      <p>{INTRO_SECOND}</p>
+    <div className="stat">
+      <div className="k">{k}</div>
+      <div className="v">{v}</div>
+      <div className="n">{n}</div>
+    </div>
+  );
+}
+
+/** 要約カード 4 枚。値はすべて API の実際の値から作る */
+function Summary({ board, now, tt }: { board: Board; now: number | null; tt: T }) {
+  const { t, d } = tt;
+  const rows = board.rows;
+  const verified = rows.filter((r) => r.liquidityState === "onchain").length;
+  const empty = rows.filter((r) => r.liquidityState === "empty").length;
+  // 参照に使った市場の数: 各行の内訳の数のうち最も多いもの（ふつうは REF_TOP_N）
+  const counts = rows.map((r) => r.reference?.components.length ?? 0).filter((n) => n > 0);
+  const venues = counts.length ? Math.max(...counts) : REF_TOP_N;
+  const mi = now === null ? null : marketInfo(now);
+  return (
+    <div className="cards-row" aria-label="Summary">
+      <Stat k={t("board.card.tokens")} v={String(rows.length)} n={t("board.card.tokens.n", { min: `$${MIN_RESERVE_USD / 1000}k` })} />
+      <Stat k={t("board.card.ref")} v={t(venues === 1 ? "board.card.ref.v1" : "board.card.ref.v", { n: venues })} n={t("board.card.ref.n", { min: REF_FRESH_MIN })} />
+      <Stat k={t("board.card.liq")} v={t("board.card.liq.v", { n: verified, m: rows.length })} n={empty > 0 ? t("board.card.liq.n", { k: empty }) : t("board.card.liq.n0")} />
+      <Stat
+        k={t("board.card.mkt")}
+        v={mi ? d(mi.label) : "…"}
+        n={(mi?.opensInMin != null ? `${t("board.card.mkt.opens", { d: durationLabel(mi.opensInMin) })} · ` : "") + t("board.card.mkt.n")}
+      />
     </div>
   );
 }
 
 export default function Page() {
+  const tt = useT();
+  const { t } = tt;
   const [board, setBoard] = useState<Board | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [q, setQ] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -177,73 +234,74 @@ export default function Page() {
       }
     };
     load();
-    const t = setInterval(() => document.visibilityState === "visible" && load(), 60_000);
+    const timer = setInterval(() => document.visibilityState === "visible" && load(), 60_000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearInterval(timer);
     };
   }, []);
 
-  const mi = now === null ? null : marketInfo(now);
-  const split = board ? splitRows(board.rows) : null;
   const sum = board ? summarize(board.rows) : null;
+  const shown = useMemo(() => {
+    if (!board) return [];
+    const needle = q.trim().toLowerCase();
+    return ordered(board.rows).filter((r) => (filter === "all" || labelOf(r) === filter) && (!needle || r.ticker.toLowerCase().includes(needle) || (r.name ?? "").toLowerCase().includes(needle)));
+  }, [board, filter, q]);
+  const count = (id: Filter) => (!sum ? 0 : id === "all" ? sum.total : id === "In line" ? sum.inLine : id === "Premium" ? sum.premium : id === "Discount" ? sum.discount : sum.notComparable);
+  const ex = board ? introParts(board.rows) : null;
   return (
     <main>
-      <Nav />
-      <h1>{INTRO_HEADING}</h1>
-      <Intro board={board} />
-      {notice && <p className="warn">{notice}</p>}
-      {err && <p className="bad">Failed to load: {err}</p>}
-      {!board && !err && <p className="dim">Loading… (the first load discovers tokens and can take a few seconds)</p>}
-      {board && split && sum && (
+      <h1>{t("board.title")}</h1>
+      <p className="lead">{t("board.sub")}</p>
+      {notice && <p className="warn">{tt.d(notice)}</p>}
+      {err && <p className="bad">{t("common.failed", { e: err })}</p>}
+      {!board && !err && <p className="dim">{t("board.loading")}</p>}
+      {board && sum && (
         <>
-          <div className="band" aria-label="Summary">
-            <span><b>{sum.total}</b> tokens</span>
-            <span className="sep">·</span>
-            <span><b>{sum.premium}</b> at a premium</span>
-            <span className="sep">·</span>
-            <span><b>{sum.discount}</b> at a discount</span>
-            <span className="sep">·</span>
-            <span><b>{sum.inLine}</b> in line</span>
-            <span className="sep">·</span>
-            <span><b>{sum.notComparable}</b> not comparable</span>
-            <span className="sep">·</span>
-            <span>{mi ? mi.label : "…"}{mi?.opensInMin != null && <>, opens in {durationLabel(mi.opensInMin)}</>}</span>
-            <span className="sep">·</span>
-            <span>Updated {hhmm(board.asOf)} UTC</span>
-          </div>
-          {board.stale && <p className="warn">Refresh failed; showing the {hhmm(board.asOf)} UTC data</p>}
+          <Summary board={board} now={now} tt={tt} />
+          {board.stale && <p className="warn">{t("board.stale", { t: hhmm(board.asOf) })}</p>}
           {board.warnings.map((w) => <p className="warn" key={w}>{w}</p>)}
 
-          {split.comparable.length > 0 && (
-            <>
-              <BoardTable rows={split.comparable} />
-              <Cards rows={split.comparable} />
-            </>
-          )}
+          <div className="filters" role="group" aria-label={t("board.filter")}>
+            {FILTERS.map((f) => (
+              <button key={f.id} type="button" className="pill" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+                {t(f.key)} <span className="dim" style={{ color: "inherit", opacity: 0.75 }}>{count(f.id)}</span>
+              </button>
+            ))}
+            <span className="spacer" />
+            <label className="search">
+              {t("board.search")}
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("board.search.ph")} />
+            </label>
+          </div>
 
-          {split.notComparable.length > 0 && (
-            <details className="fold" open={split.comparable.length === 0}>
-              <summary>
-                Not comparable ({split.notComparable.length}) <span className="dim">· no reference, low liquidity or stale price; nothing is estimated for these</span>
-              </summary>
-              <BoardTable rows={split.notComparable} why />
-              <Cards rows={split.notComparable} />
-            </details>
+          {shown.length > 0 ? (
+            <>
+              <BoardTable rows={shown} tt={tt} />
+              <Cards rows={shown} tt={tt} />
+            </>
+          ) : (
+            <p className="dim">{t("board.empty")}</p>
           )}
+          <p className="notes">{t("board.explain")} · {t("common.updated", { t: hhmm(board.asOf) })}</p>
+
+          <div className="intro" style={{ marginTop: "var(--s4)" }}>
+            <p className="sub">
+              {ex ? t("board.intro.example", { t: ex.ticker, raw: ex.raw, dir: t(ex.above ? "board.intro.above" : "board.intro.below"), gap: ex.gap, band: ex.band }) : t("board.intro.none")} {t("board.intro.second")}
+            </p>
+          </div>
 
           {board.notListed.length > 0 && (
             <details className="not-listed">
-              <summary>Not listed: {board.notListed.length} of {board.ledgerCount} xStocks in CoinGecko&apos;s RWA list have no USD pool with $10k+ liquidity (click to expand)</summary>
+              <summary>{t("board.notListed", { n: board.notListed.length, m: board.ledgerCount })}</summary>
               <ul>{board.notListed.map((n) => <li key={n.ticker + n.reason}>{n.ticker}: {n.reason}</li>)}</ul>
             </details>
           )}
           <p className="more">
-            How the reference price, the confidence range and the verdicts are worked out: <Link href="/method">How it works</Link>. Not financial advice.
+            {t("board.more")} <Link href="/method">{t("nav.method")}</Link>. {t("common.notAdvice")}
           </p>
         </>
       )}
-      <Footer />
     </main>
   );
 }

@@ -19,11 +19,11 @@ export function shortAddr(a: string): string {
 
 /** CoinGecko が返す名前が [invalid] や空のとき、そのまま出さず「(unnamed token) · ミントの先頭 4…末尾 4」にする。
  *  名前は "<トークン> / <建値>" の形。トークンの部分だけを置き換える。ミントが分からなければ印だけ */
-export function displayPoolName(name: string, baseMint: string | null): string {
+export function displayPoolName(name: string, baseMint: string | null, unnamed = "(unnamed token)"): string {
   const parts = name.split(" / ");
   const head = (parts[0] ?? "").trim();
   if (head !== "" && head.toLowerCase() !== "[invalid]") return name;
-  const label = baseMint ? `(unnamed token) · ${shortAddr(baseMint)}` : "(unnamed token)";
+  const label = baseMint ? `${unnamed} · ${shortAddr(baseMint)}` : unnamed;
   return [label, ...parts.slice(1)].join(" / ");
 }
 

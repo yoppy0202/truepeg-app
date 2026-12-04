@@ -9,6 +9,7 @@ import { parsePool } from "./snapshot";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type LiquidityState, type TokenBalance } from "./onchain";
 import { QUOTE_CHECK_USD } from "./params";
 import { decideByQuote } from "./quoteCheck";
+import { WHY_DISAGREE } from "./quoteNotes";
 import type { Multiplier, QuoteCheck, Reference } from "./types";
 
 export type PoolRow = {
@@ -33,6 +34,8 @@ export type PoolRow = {
 
 export type TokenDetail = {
   ticker: string;
+  /** 会社名（CoinGecko の RWA 一覧の名前） */
+  name?: string;
   mint: string;
   asOf: number;
   /** 今回の取得に失敗して前回の組を使っている */
@@ -171,10 +174,12 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
       shown = { ...judgement, verdict: "in band" };
       shownDev = quoteCheck.midDeviationBps;
     } else if (quoteCheck.state === "confirmed") shownDev = quoteCheck.midDeviationBps;
+    else if (quoteCheck.state === "disagree") shown = { ...judgement, verdict: "not comparable", why: WHY_DISAGREE };
   }
 
   return {
     ticker: entry.ticker,
+    name: entry.name,
     mint: entry.mint,
     asOf: snap.asOf,
     stale: !fresh || pools.stale,

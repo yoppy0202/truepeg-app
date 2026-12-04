@@ -13,7 +13,7 @@ export const GLOSSARY = [
   ["Empty pool", "The pool's token accounts, read onchain, hold under 10% of the displayed liquidity. Liquidity figures can lag for empty concentrated-liquidity pools; TruePeg reads the pool's token accounts onchain."],
   ["Low liquidity", "Under $50k in the main pool. Prices here move easily and may not be tradable at size."],
   ["Stale price", "Few recent trades (the last one over 30 minutes ago, or under 5 in the last hour): the pool price may be out of date, so TruePeg does not judge it."],
-  ["quote-checked", "A verdict that was checked against a $1,000 Jupiter quote (Sell and Buy, price per share after the multiplier), not only the CoinGecko pool price. unconfirmed: the quote could not confirm it (no route, busy, or it points the other way)."],
+  ["quote-checked", "A verdict that was checked against a $1,000 Jupiter quote (Sell and Buy, price per share after the multiplier), not only the CoinGecko pool price. unconfirmed: the quote could not confirm it (no route or busy). If the quote points the opposite way to the pool price, the row is Not comparable (pool price and quote disagree)."],
   ["Stale pool price", "The pool price is away from the reference, but a $1,000 quote is in line with it. The verdict is In line."],
   ["Market hours", "US stock market hours. Outside them the stock itself does not trade."],
   ["Updated", "Pool prices and futures are taken together at this time."],
@@ -31,7 +31,44 @@ export const GLOSSARY = [
 
 export type Term = (typeof GLOSSARY)[number][0];
 
+/** 日本語の用語名と説明。キーは英語の用語（Term）で、足りなくても余っても型エラー。訳語は WORDING_truepeg_ja_v1.md の表に従う。
+ *  しきい値の数字は英語の文と同じ値（tests/docs.test.ts が lib/params.ts と突き合わせる） */
+export const GLOSSARY_JA: Record<Term, readonly [string, string]> = {
+  "Price per share": ["1 株あたりの価格", "プールの価格を、そのトークンの倍率で割った値です。株 1 株と比べられます。"],
+  "Reference price": ["参照価格", "このトークンの元の株について、出来高の多い無期限先物 5 市場の中央値です。± の範囲（信頼幅）は、市場間の差と、価格の古さによる動きを含みます。"],
+  Confidence: ["信頼幅", "参照価格の前後の ± の範囲です。市場間の差と、価格の古さによる動きを含みます。"],
+  "Premium / Discount": ["割高 / 割安", "トークンの価格が、参照価格より上（割高）か下（割安）にどれだけ離れているかです。"],
+  "In line": ["範囲内", "「範囲内」は、差が信頼幅より小さく、本物の差とは言えないことを表します。"],
+  "Without multiplier": ["倍率を無視した場合", "多くの追跡サイトのように、倍率を無視したときに見える差です。"],
+  Multiplier: ["倍率", "発行元がオンチェーンで設定します。配当の再投資で増え、株式分割で変わります。"],
+  "Next multiplier": ["次の倍率", "すでにオンチェーンで公表されている新しい倍率と、その有効になる時刻です。"],
+  Liquidity: ["流動性", "プールにあるトークンの USD 換算の価値です。"],
+  "onchain / unverified": ["オンチェーン / 未確認", "オンチェーン: プールのトークン口座を TruePeg が読み、流動性の額を確かめました。未確認: 口座を読めなかったため、表示されている額をそのまま出しています。確認中…: 最初の読み取りが終わっていないため、表示されている額を出し、判定は通常の規則に従います。"],
+  "Empty pool": ["プールが空", "オンチェーンで読んだプールのトークン口座に、表示されている流動性の 10% 未満しかありません。集中流動性のプールが空になっても、流動性の数字が遅れて残ることがあるため、TruePeg はプールのトークン口座をオンチェーンで読みます。"],
+  "Low liquidity": ["流動性が低い", "メインのプールが $50k未満です。価格が動きやすく、この金額では取引できないことがあります。"],
+  "Stale price": ["価格が古い", "最近の約定が少なく（最後の約定が 30 分より前、または直近 1 時間に 5 件未満）、プールの価格が古い可能性があるため、TruePeg は判定しません。"],
+  "quote-checked": ["見積もりで確認済み", "CoinGecko のプール価格だけでなく、$1,000の Jupiter の見積もり（売りと買い、倍率後の 1 株あたりの価格）でも確かめた判定です。未確認: 見積もりでは確かめられませんでした（経路なし、または混雑）。見積もりがプール価格と逆向きのときは、比較不可（プール価格と見積もりが食い違っています）になります。"],
+  "Stale pool price": ["プール価格が古い", "プール価格は参照価格から離れていますが、$1,000の見積もりは参照価格と同じ水準です。判定は「範囲内」です。"],
+  "Market hours": ["市場の時間", "米国株式市場の取引時間です。時間外は、株そのものが取引されません。"],
+  Updated: ["更新", "プール価格と先物を、この時刻にまとめて取得しています。"],
+  "Price spread across pools": ["プール間の価格差", "流動性 $10k以上の有効なプールの中で、最高の価格から最低の価格を引いた差です。"],
+  "vs reference price": ["参照価格との差", "見積もりの 1 株あたりの価格を、参照価格と比べた差です。売り: マイナスは、参照価格より少なく受け取ることを表します。買い: プラスは、参照価格より多く支払うことを表します。"],
+  "Price impact": ["価格への影響", "この金額の見積もりが、メインのプールの今の 1 株あたりの価格からどれだけ動くかです。金額が大きいほど大きくなり、売りはマイナス、買いはプラスになります。"],
+  "Unreliable pool price": ["プール価格が不確か", "メインのプールの 1 株あたりの価格が、参照価格から 20% 以上離れています。プールが空か、価格が古い可能性が高く、市場価格として読まないでください。"],
+  "Onchain balance": ["オンチェーンの残高", "オンチェーンに保存されているトークンの数量です。倍率が変わっても変わりません。"],
+  "Displayed balance (shares)": ["表示される残高（株数）", "オンチェーンの残高 × 倍率です。ウォレットに表示される数量です。"],
+  "Pools paired against it": ["これを建値にしたプール", "ほかのトークン（多くはミームコイン）の価格が、SOL や USDC ではなく、この株トークンで決まるプールです。"],
+  "Turnover vs liquidity": ["流動性に対する出来高", "このトークンを建値にしたプールの 24 時間の出来高を、トークン自身の USD 流動性で割った値です。高いと、小さなプールに大きな取引が流れていることを表します。"],
+  "Quote age": ["価格の古さ", "先物市場が最後に約定してからの秒数です。CoinGecko は先物の各行を約 10 分ごとに更新します。"],
+  "Txn (1h)": ["約定数（1 時間）", "直近 1 時間にプールで成立した取引（買いと売りの合計）の数です。"],
+};
+
 const MAP: Record<string, string> = Object.fromEntries(GLOSSARY);
 
-/** 用語 → 1 行の説明（ツールチップ用）。未登録なら undefined */
-export const tip = (term: Term | string): string | undefined => MAP[term];
+/** 用語 → 1 行の説明（ツールチップ用）。未登録なら undefined。lang を省くと英語 */
+export const tip = (term: Term | string, lang: "en" | "ja" = "en"): string | undefined =>
+  lang === "ja" ? (GLOSSARY_JA as Record<string, readonly [string, string]>)[term]?.[1] ?? MAP[term] : MAP[term];
+
+/** 用語名の表示（日本語に無ければ英語） */
+export const termLabel = (term: Term | string, lang: "en" | "ja" = "en"): string =>
+  lang === "ja" ? (GLOSSARY_JA as Record<string, readonly [string, string]>)[term]?.[0] ?? term : term;
