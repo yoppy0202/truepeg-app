@@ -6,7 +6,7 @@ services:
   - type: web
     name: truepeg
     runtime: node
-    plan: starter # 常時起動。無料プランは一定時間で止まるためメモリのキャッシュが消える
+    # plan: プランは配置時に Yoppy が決める（starter なら常時起動。free は 15 分使われないと止まり、メモリのキャッシュが消える。README の Running in production）
     numInstances: 1
     buildCommand: npm ci && npm run build
     startCommand: npm start
@@ -20,4 +20,4 @@ services:
       - key: SOLANA_RPC_URL
         sync: false
       - key: CG_DAILY_LIMIT
-        sync: false # 省略すると本番の既定 12000
+        sync: false # 省略すると本番の既定 6000

@@ -19,11 +19,11 @@ const state: State = (g.__cg ??= { cache: new Map(), inflight: new Map(), day: "
 
 export class BudgetExceeded extends Error {}
 
-/** 1 日（UTC）の上限。既定は本番 12,000・開発 3,000。CG_DAILY_LIMIT で上書き */
+/** 1 日（UTC）の上限。既定は本番 6,000・開発 3,000。CG_DAILY_LIMIT で上書き */
 export function dailyLimit(): number {
   const n = Number(process.env.CG_DAILY_LIMIT);
   if (Number.isFinite(n) && n > 0) return n;
-  return process.env.NODE_ENV === "production" ? 12_000 : 3_000;
+  return process.env.NODE_ENV === "production" ? 6_000 : 3_000;
 }
 
 export function callsToday(): number {

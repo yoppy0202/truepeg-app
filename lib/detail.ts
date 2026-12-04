@@ -6,7 +6,7 @@ import { quoteSellRaw, sellAmountRaw, summarizeQuote, type SellQuote } from "./j
 import { mintInfos, snapshotStore } from "./board";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { parsePool } from "./snapshot";
-import { classifyLiquidity, getPoolBalances, valueOnchain, type LiquidityState, type TokenBalance } from "./onchain";
+import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type LiquidityState, type TokenBalance } from "./onchain";
 import type { Multiplier, Reference } from "./types";
 
 export type PoolRow = {
@@ -79,8 +79,10 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   const own = (pools.data.data ?? []).filter((d) => d.relationships?.base_token?.data?.id === `solana_${entry.mint}`);
   const toCheck = own.filter((d) => Number(d.attributes?.reserve_in_usd) >= MIN_RESERVE_USD).map((d) => String(d.attributes?.address ?? ""));
   let balances = new Map<string, TokenBalance[] | null>();
+  let verifying = new Set<string>();
   try {
     balances = await getPoolBalances(toCheck);
+    verifying = verifyingPools(toCheck);
   } catch {
     balances = new Map();
   }
@@ -96,7 +98,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
       const qMint = d.relationships?.quote_token?.data?.id?.replace(/^solana_/, "") ?? null;
       const qp = Number(a.quote_token_price_usd);
       const v = bal ? valueOnchain(bal, entry.mint, p.price, { mint: qMint, priceUsd: Number.isFinite(qp) && qp > 0 ? qp : null }) : null;
-      liq = classifyLiquidity(p.reserve, v ? v.usd : null);
+      liq = classifyLiquidity(p.reserve, v ? v.usd : null, verifying.has(address));
     }
     rows.push({
       address,

@@ -26,11 +26,11 @@ export function marketCheck(nowMs: number): CheckItem {
 }
 
 /** 採用プールの流動性（USD）。境界: 500,000 以上 OK、50,000 以上 Caution、未満 Warning */
-export function liquidityCheck(liquidityUsd: number | null, state: "onchain" | "empty" | "unverified" | null = null): CheckItem {
+export function liquidityCheck(liquidityUsd: number | null, state: "onchain" | "empty" | "unverified" | "verifying" | null = null): CheckItem {
   const name = "Liquidity (main pool)";
   if (liquidityUsd === null) return { key: "liquidity", name, level: "Warning", reason: "Liquidity unavailable" };
   const l: Level = liquidityUsd >= THRESHOLDS.liquidityOk ? "OK" : liquidityUsd >= THRESHOLDS.liquidityCaution ? "Caution" : "Warning";
-  return { key: "liquidity", name, level: l, reason: `${usdK(liquidityUsd)} in the main pool${state === "onchain" ? " (verified onchain)" : state === "empty" ? " (onchain; the displayed figure is much higher)" : state === "unverified" ? " (displayed value; not verified onchain)" : ""}` };
+  return { key: "liquidity", name, level: l, reason: `${usdK(liquidityUsd)} in the main pool${state === "onchain" ? " (verified onchain)" : state === "empty" ? " (onchain; the displayed figure is much higher)" : state === "unverified" ? " (displayed value; not verified onchain)" : state === "verifying" ? " (displayed value; verifying onchain)" : ""}` };
 }
 
 /** 最後の約定。5 分以内 OK、1 時間以内 Caution、1 時間超 Warning */

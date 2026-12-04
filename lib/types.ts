@@ -50,7 +50,7 @@ export type BoardRow = {
   /** CoinGecko の表示値（ツールチップ用） */
   cgReserveUsd: number | null;
   /** onchain = チェーン上で確かめた / empty = 表示値の 10% 未満（Empty pool）/ unverified = 読めなかった（表示値のまま） */
-  liquidityState: "onchain" | "empty" | "unverified";
+  liquidityState: "onchain" | "empty" | "unverified" | "verifying";
   multiplier: Multiplier | null;
   /** 1 株あたり = プール価格 ÷ 有効な倍率 */
   perShare: number | null;

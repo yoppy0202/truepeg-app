@@ -16,6 +16,9 @@ export const EMPTY_RATIO = 0.1;
 /** チェーン上の残高のキャッシュ（ミリ秒） */
 export const ONCHAIN_TTL_MS = 10 * 60_000;
 
+/** /api/warm は、最後の組がこの秒数より古いときだけ更新する（閲覧があるときの更新は SNAPSHOT_TTL_MS = 120 秒のまま） */
+export const WARM_STALE_SEC = 300;
+
 /** 参照価格の対象にする先物: 直近この分数に約定した、出来高上位の N 市場 */
 export const REF_FRESH_MIN = 15;
 export const REF_TOP_N = 5;

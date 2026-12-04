@@ -5,7 +5,7 @@ import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
-import { classifyLiquidity, getPoolBalances, valueOnchain, type TokenBalance } from "./onchain";
+import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type TokenBalance } from "./onchain";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import type { Board, BoardRow, UniverseEntry } from "./types";
 
@@ -57,10 +57,14 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     warnings.push(`Solana RPC is unreachable (${(e as Error).message}): multipliers are unavailable, so per-share prices and verdicts cannot be shown`);
   }
 
-  // チェーン上の残高（10 分キャッシュ）。RPC が落ちていても一覧は出す（unverified = 表示値のまま）
+  // チェーン上の残高（10 分キャッシュ）。待たない: 読み取り中のプールは verifying（表示値のまま）で一覧を先に出し、読み終えたら次の更新で onchain に変わる。
+  // RPC が落ちていても一覧は出す（unverified = 表示値のまま）
   let balances = new Map<string, TokenBalance[] | null>();
+  let verifying = new Set<string>();
+  const poolAddrs = uni.entries.map((e) => e.poolAddress);
   try {
-    balances = await getPoolBalances(uni.entries.map((e) => e.poolAddress), now);
+    balances = await getPoolBalances(poolAddrs, now, 0);
+    verifying = verifyingPools(poolAddrs);
   } catch (e) {
     warnings.push(`Solana RPC is unreachable (${(e as Error).message}): liquidity is shown as displayed and marked unverified`);
   }
@@ -70,7 +74,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     const cgReserve = p?.reserve ?? null;
     const bal = balances.get(e.poolAddress) ?? null;
     const onchain = bal ? valueOnchain(bal, e.mint, p?.price ?? null) : null;
-    const liq = classifyLiquidity(cgReserve, onchain ? onchain.usd : null);
+    const liq = classifyLiquidity(cgReserve, onchain ? onchain.usd : null, verifying.has(e.poolAddress));
     const reserve = liq.usd;
     const unused = cgReserve !== null && cgReserve < MIN_RESERVE_USD;
     const poolPrice = unused ? null : (p?.price ?? null);
