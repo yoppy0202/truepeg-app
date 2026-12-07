@@ -10,39 +10,40 @@ describe("見積もりでの確かめ（decideByQuote）: 3 通り + 取れな�
   const REF = 283.85;
   const band = 30; // ±0.30%
   // MCDx の型: プール価格では −202bps（範囲外）
-  it("指示 22 の表の 3 行目: 見積もりの中央が範囲の内側 → differ（In line に丸めない）。見積もりの差は midDeviationBps に持つ", () => {
-    const q = decideByQuote(-202, band, REF, 282.84, 283.91);
+  it("指示 22・26: Sell も Buy も参照の範囲を越えていない → differ（In line に丸めない）。見積もりの差は midDeviationBps に持つ", () => {
+    const q = decideByQuote(band, REF, 282.84, 283.91);
     expect(q.state).toBe("differ");
     expect(q.midPerShare).toBeCloseTo(283.375, 3);
     expect(q.midDeviationBps).toBeCloseTo((283.375 / REF - 1) * 1e4, 6);
     expect(Math.abs(q.midDeviationBps as number)).toBeLessThanOrEqual(band);
   });
-  it("中央が同じ向きに範囲の外 → confirmed", () => {
-    const q = decideByQuote(-200, band, REF, 277, 278); // 中央 277.5 = −2.2%
+  it("指示 26: Buy が参照 ×（1 − 幅）より安い → confirmed（Discount）、Sell が参照 ×（1 + 幅）より高い → confirmed（Premium）。% はその側の差", () => {
+    const q = decideByQuote(band, REF, 277, 278); // Buy 278 = −2.1%
     expect(q.state).toBe("confirmed");
-    expect(q.midDeviationBps).toBeLessThan(-band);
-    const up = decideByQuote(150, band, REF, 288, 289);
+    expect(q.decidingBps).toBeCloseTo((278 / REF - 1) * 1e4, 6);
+    expect(q.decidingBps).toBeLessThan(-band);
+    const up = decideByQuote(band, REF, 288, 289);
     expect(up.state).toBe("confirmed");
-    expect(up.midDeviationBps).toBeGreaterThan(band);
+    expect(up.decidingBps).toBeCloseTo((288 / REF - 1) * 1e4, 6);
+    expect(up.decidingBps).toBeGreaterThan(band);
   });
   it("見積もりが取れない（Sell か Buy が null）→ unconfirmed", () => {
-    expect(decideByQuote(-200, band, REF, null, 283).state).toBe("unconfirmed");
-    expect(decideByQuote(-200, band, REF, 283, null).midDeviationBps).toBeNull();
+    expect(decideByQuote(band, REF, null, 283).state).toBe("unconfirmed");
+    expect(decideByQuote(band, REF, 283, null).midDeviationBps).toBeNull();
   });
-  it("指示 22 の表の 4 行目: 中央が範囲の外で、プール価格と逆向き → differ（以前の disagree をまとめた）", () => {
-    const d = decideByQuote(-200, band, REF, 290, 291);
+  it("指示 26: 中央が範囲の外でも、参照が Sell と Buy の間なら differ（手数料の幅は割高・割安ではない）", () => {
+    const d = decideByQuote(band, REF, 280, 292); // 中央 286 = +0.76%（幅の外）だが Sell 280 は参照 283.85 より下
     expect(d.state).toBe("differ");
     expect(d.midDeviationBps).toBeGreaterThan(band);
-    expect(decideByQuote(200, band, REF, 270, 271).state).toBe("differ");
   });
-  it("境界: 中央の差がちょうど band なら differ（範囲内）", () => {
+  it("境界: Sell の差がちょうど band なら differ（範囲内）", () => {
     const edge = REF * (1 + band / 1e4);
-    expect(decideByQuote(-200, band, REF, edge, edge).state).toBe("differ");
+    expect(decideByQuote(band, REF, edge, edge).state).toBe("differ");
   });
-  it("指示 22: 12/5 13:02 の GOOGLx（プール 256.05・参照 279.07・見積もりの中央 278.22）→ differ。プール −8.3%、見積もり −0.3%", () => {
+  it("指示 26: 12/5 13:02 の GOOGLx（プール 256.05・参照 279.07・経路の Sell 278.1 / Buy 278.34）→ differ。プール −8.3%、見積もり −0.3%", () => {
     const ref = 279.07;
     const poolDev = (256.05 / ref - 1) * 1e4;
-    const q = decideByQuote(poolDev, 60, ref, 278.1, 278.34); // 中央 278.22
+    const q = decideByQuote(60, ref, 278.1, 278.34); // 中央 278.22
     expect(q.midPerShare).toBeCloseTo(278.22, 6);
     expect(q.state).toBe("differ");
     expect(poolDev).toBeLessThan(-800);
@@ -233,7 +234,7 @@ describe("applyQuoteChecks: 行の判定と % の出どころ", () => {
     g.__qcheck.cache.set("A", { at: t, sell: 99.9, buy: 100.1 });
     g.__qcheck.cache.set("C", { at: t, sell: 97.4, buy: 97.6 });
     g.__qcheck.cache.set("U", { at: t, sell: null, buy: null });
-    g.__qcheck.cache.set("D", { at: t, sell: 104.9, buy: 105.1 }); // プールは −230 なのに見積もりは +500: 逆向き
+    g.__qcheck.cache.set("D", { at: t, sell: 99, buy: 103 }); // 中央は +100 だが、参照（100）は Sell と Buy の間: 割高ではない
     const rows = [row("A", -200, 3e6), row("C", -250, 2e6), row("U", -220, 1e6), row("D", -230, 9e5)] as never as import("@/lib/types").BoardRow[];
     applyQuoteChecks(rows, infos("A", "C", "U", "D"), t);
     const [a, c, u, dd] = rows;
@@ -241,7 +242,7 @@ describe("applyQuoteChecks: 行の判定と % の出どころ", () => {
     expect(dd.verdict).toBe("differ");
     expect(verdictLabel(dd.verdict, dd.deviationBps)).toBe("Differ");
     expect(dd.deviationBps).toBe(-230); // プールの差のまま
-    expect(dd.quote?.midDeviationBps).toBeGreaterThan(400);
+    expect(dd.quote?.midDeviationBps).toBeCloseTo(100, 6);
     expect(a.quote?.state).toBe("differ");
     expect(a.verdict).toBe("differ");
     expect(a.deviationBps).toBe(-200); // 一覧の % はプールのまま（In line に書き換えない）
@@ -253,7 +254,7 @@ describe("applyQuoteChecks: 行の判定と % の出どころ", () => {
     expect(gapCells(a).premium).toBe("−2.00%");
     expect(c.quote?.state).toBe("confirmed");
     expect(c.verdict).toBe("outside band");
-    expect(c.deviationBps).toBeCloseTo((97.5 / 100 - 1) * 1e4, 6); // プール価格の差（−250）ではなく見積もりの中央
+    expect(c.deviationBps).toBeCloseTo((97.6 / 100 - 1) * 1e4, 6); // プール価格の差（−250）ではなく、見積もりの Buy の差（割安 = 参照より安く買える）
     expect(c.poolDeviationBps).toBe(-250);
     expect(u.quote?.state).toBe("unconfirmed");
     // 指示 19 の 1: 見積もりが取れなかった行は Premium / Discount を出さない（Not comparable。% は出ない）
@@ -333,7 +334,7 @@ describe("前回の確かめを出し続ける（stale-while-revalidate）", () 
     applyQuoteChecks([r], infos("A"), t);
     expect(r.quote?.state).toBe("confirmed"); // Checking quote… ではない
     expect(r.quote?.ageSec).toBe(16 * 60);
-    expect(r.deviationBps).toBeCloseTo((97.5 / 100 - 1) * 1e4, 6);
+    expect(r.deviationBps).toBeCloseTo((97.6 / 100 - 1) * 1e4, 6);
     await settle();
     expect(jup.calls).toBe(2); // 取り直しの Sell + Buy が走った
   });

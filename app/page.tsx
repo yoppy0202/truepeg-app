@@ -52,10 +52,9 @@ function rowNote(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | null {
     if (r.why === "reference temporarily unavailable") return d(r.why);
     return r.thinPool ? t("board.lowLiq") : d(r.why);
   }
-  // Pool quote（onchain）で決まった行の注記。経路の見積もりのほうが参照に近い / 最後の約定はプールがいま示す値から離れていた
+  // Pool quote（onchain）で決まった行の注記。経路の見積もりの同じ側が範囲内 / 参照価格は、このプールの売値と買値の間にある
   if (r.onchainNote === "routed-closer") return t("pq.note.routedCloser");
-  if (r.onchainNote === "printed-away") return t("pq.note.printedAway");
-  if (labelOf(r) === "Differ" && r.onchain && r.poolDeviationBps != null) return t("board.note.differPQ", { n: pctAbs(r.poolDeviationBps), q: pctAbs(r.deviationBps) });
+  if (r.onchainNote === "between") return t("pq.note.between", { fee: r.poolQuote?.feeRate != null ? pctAbs(r.poolQuote.feeRate * 1e4) : "—" });
   if (labelOf(r) === "Differ" && r.poolDeviationBps != null) return t("board.note.differ", { n: pctAbs(r.poolDeviationBps) });
   const m = r.multiplier?.effective;
   if (m && (m >= 1.05 || m <= 0.95) && r.reference && r.rawDeviationBps !== null) {
@@ -85,10 +84,12 @@ function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
   const nc = labelOf(r) === "Not comparable";
   const a = bandAria(r.deviationBps, r.bandBps);
   const inside = labelOf(r) === "In line";
-  // onchain の行: 点を 3 つ（プール価格 = 塗り、Pool quote = 二重丸、経路の見積もり = 中抜き。取れていれば）
-  if (r.onchain && !nc) {
-    const routed = r.quote && (r.quote.state === "confirmed" || r.quote.state === "differ") ? r.quote.midDeviationBps : null;
-    return <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteDeviationBps={r.deviationBps} quoteDeviationBps={routed} bandBps={r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
+  // onchain の行: Pool quote = Sell〜Buy の線分、経路の見積もり = 細い破線の線分（取れていれば）、プール価格（最後の約定）= 小さな点
+  if (r.onchain && !nc && r.reference && r.poolQuote?.state === "ok") {
+    const ref = r.reference.price;
+    const dev = (v: number | null | undefined) => (v ? (v / ref - 1) * 1e4 : null);
+    const rq = r.quote && (r.quote.state === "confirmed" || r.quote.state === "differ") ? { sellBps: dev(r.quote.sellPerShare), buyBps: dev(r.quote.buyPerShare) } : null;
+    return <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteSides={{ sellBps: dev(r.poolQuote.sellPerShare), buyBps: dev(r.poolQuote.buyPerShare) }} routedSides={rq} bandBps={r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
   }
   // Differ: 点を 2 つ（プール = 塗り、見積もり = 中抜き）
   const quoteDev = labelOf(r) === "Differ" ? (r.quote?.midDeviationBps ?? null) : null;
@@ -104,11 +105,20 @@ function PerShare({ r, t }: { r: BoardRow; t: T["t"] }) {
 function VsCell({ r, t }: { r: BoardRow; t: T["t"] }) {
   const { premium } = gapCells(r);
   if (labelOf(r) === "Not comparable") return <span className="dim">—</span>;
-  if (labelOf(r) === "Differ" && r.onchain) {
-    // プールの約定と Pool quote の両方を出す
+  if (r.onchain && r.reference && r.poolQuote?.state === "ok") {
+    const ref = r.reference.price;
+    const dev = (v: number | null | undefined) => (v ? pct((v / ref - 1) * 1e4) : "—");
+    // In line（参照が売値と買値の間）: Sell と Buy の 2 行。Premium は Sell の差、Discount は Buy の差（取引できる値段で決める）
+    if (r.onchainNote === "between") {
+      return (
+        <span className="differ-pct">
+          <span>{t("board.vs.sell", { p: dev(r.poolQuote.sellPerShare) })}</span> <span>{t("board.vs.buy", { p: dev(r.poolQuote.buyPerShare) })}</span>
+        </span>
+      );
+    }
     return (
-      <span className="differ-pct">
-        <span>{t("board.differ.pool", { p: pct(r.poolDeviationBps ?? null) })}</span> <span>{t("board.differ.pq", { q: pct(r.deviationBps) })}</span>
+      <span>
+        <span>{t(labelOf(r) === "Discount" ? "board.vs.buy" : "board.vs.sell", { p: pct(r.deviationBps) })}</span> <span className="dim">{pctRange(r.bandBps)}</span>
       </span>
     );
   }

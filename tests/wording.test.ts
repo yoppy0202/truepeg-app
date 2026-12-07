@@ -171,7 +171,7 @@ describe("Sell / Buy の費用の計算", () => {
 
 describe("用語集とツールチップ", () => {
   it("WORDING の表の英語 1 行が、ツールチップと /glossary で同じ文", () => {
-    expect(tip("Premium / Discount")).toBe("How far the token trades above (premium) or below (discount) the reference price.");
+    expect(tip("Premium / Discount")).toBe("Premium: you could sell above the reference price. Discount: you could buy below the reference price. Decided by the Sell and Buy prices of a Pool quote (or, if none can be computed, a routed quote), not by the last trade and not by the midpoint of Sell and Buy.");
     expect(tip("Liquidity")).toBe("USD value of the tokens in the pool.");
     expect(GLOSSARY.length).toBeGreaterThanOrEqual(18);
     expect(new Set(GLOSSARY.map((g) => g[0])).size).toBe(GLOSSARY.length);

@@ -1,11 +1,11 @@
-// 指示 25: 判定の表（指示 22 の表を置き換える）の各行。Pool quote（プールの状態から計算）で判定する行・計算できない行
+// 指示 26: 判定の表（指示 25 の表を置き換える）。「割高」は参照より高く売れること、「割安」は参照より安く買えること。Sell と Buy の中央では決めない
 import { beforeEach, describe, expect, it } from "vitest";
 import { verdictLabel } from "@/lib/band";
 import { applyQuoteChecks } from "@/lib/board";
 import { isChecking, labelOf, markLagging, summarizeChecking } from "@/lib/boardView";
-import { resetQuoteChecks } from "@/lib/quoteCheck";
+import { decideByQuote, resetQuoteChecks } from "@/lib/quoteCheck";
 import { resetPoolQuotes, seedPoolQuote, type PoolQuote } from "@/lib/poolQuote";
-import { decideByPoolQuote, routedInBand } from "@/lib/poolQuoteVerdict";
+import { decideByPoolQuote, routedSideInBand } from "@/lib/poolQuoteVerdict";
 import type { BoardRow } from "@/lib/types";
 
 // 12/5 13:02 UTC の GOOGLx: プール 256.05・参照 279.07・範囲 ±60bps・経路の見積もりの中央 278.22
@@ -30,30 +30,69 @@ beforeEach(() => {
   resetPoolQuotes();
 });
 
-describe("decideByPoolQuote（純粋な表）", () => {
-  it("同じ側に範囲外 → confirmed。% は Pool quote の差", () => {
-    const d = decideByPoolQuote(poolDev, BAND, REF, 256.9, 257.3)!;
-    expect(d.state).toBe("confirmed");
-    expect(d.midDeviationBps).toBeCloseTo(((256.9 + 257.3) / 2 / REF - 1) * 1e4, 6);
-    expect(d.midDeviationBps).toBeLessThan(-700);
+describe("decideByPoolQuote（純粋な表。Sell・Buy で決める）", () => {
+  it("Buy が参照 ×（1 − 幅）より安い → discount。% は Buy の差（12/5 13:02 の GOOGLx: Buy 約 257）", () => {
+    const d = decideByPoolQuote(BAND, REF, 256.9, 257.3)!;
+    expect(d.state).toBe("discount");
+    expect(d.decidingBps).toBeCloseTo((257.3 / REF - 1) * 1e4, 6);
+    expect(d.decidingBps).toBeLessThan(-770);
   });
-  it("範囲内 → inline。範囲の端（band の内側の境界）も範囲内。外側は confirmed", () => {
-    expect(decideByPoolQuote(poolDev, BAND, REF, 278.9, 279.3)!.state).toBe("inline");
-    expect(decideByPoolQuote(poolDev, BAND, REF, REF * (1 - (BAND + 0.5) / 1e4), REF * (1 - (BAND + 0.5) / 1e4))!.state).toBe("confirmed");
-    const edge = REF * (1 - (BAND - 0.001) / 1e4);
-    expect(decideByPoolQuote(poolDev, BAND, REF, edge, edge)!.state).toBe("inline");
+  it("Sell が参照 ×（1 + 幅）より高い → premium。% は Sell の差", () => {
+    const d = decideByPoolQuote(BAND, REF, 281.5, 283)!;
+    expect(d.state).toBe("premium");
+    expect(d.decidingBps).toBeCloseTo((281.5 / REF - 1) * 1e4, 6);
   });
-  it("逆側に範囲外 → differ（表に無い組み合わせ。どちらにも丸めない）", () => {
-    expect(decideByPoolQuote(poolDev, BAND, REF, 290, 292)!.state).toBe("differ");
+  it("HOODx の写真 372（Sell 68.69・Buy 70.13・参照 68.93・幅 0.22%）→ In line。参照は売値と買値の間（中央が +0.70% でも割高にしない）", () => {
+    const d = decideByPoolQuote(22, 68.93, 68.69, 70.13)!;
+    expect(d.state).toBe("inline");
+    expect(d.sellDeviationBps).toBeCloseTo((68.69 / 68.93 - 1) * 1e4, 6); // −0.35%
+    expect(d.buyDeviationBps).toBeCloseTo((70.13 / 68.93 - 1) * 1e4, 6); // +1.74%
+    expect(d.sellDeviationBps).toBeCloseTo(-34.8, 0);
+    expect(d.buyDeviationBps).toBeCloseTo(174.1, 0);
+  });
+  it("境界: 幅ちょうどは範囲内（inline）。幅を超えたら discount / premium", () => {
+    expect(decideByPoolQuote(BAND, REF, REF * (1 - (BAND - 0.001) / 1e4), REF * (1 - (BAND - 0.001) / 1e4))!.state).toBe("inline");
+    expect(decideByPoolQuote(BAND, REF, REF * (1 - (BAND + 0.5) / 1e4), REF * (1 - (BAND + 0.5) / 1e4))!.state).toBe("discount");
+    expect(decideByPoolQuote(BAND, REF, REF * (1 + (BAND + 0.5) / 1e4), REF * (1 + (BAND + 0.5) / 1e4))!.state).toBe("premium");
+  });
+  it("Sell と Buy がどちらも参照の同じ側の外でなければ、中央が範囲外でも割高・割安にならない（手数料の幅）", () => {
+    // 参照 100・幅 30bps。Sell 98.5・Buy 101.5（手数料 1.5% 相当）→ 中央 100 でも、参照は両側の間
+    expect(decideByPoolQuote(30, 100, 98.5, 101.5)!.state).toBe("inline");
+    // Sell 99・Buy 103 は、中央 +1% でも参照（100）は Sell と Buy の間
+    expect(decideByPoolQuote(30, 100, 99, 103)!.state).toBe("inline");
   });
   it("参照・見積もりが無ければ判定しない（null）", () => {
-    expect(decideByPoolQuote(poolDev, BAND, 0, 1, 1)).toBeNull();
-    expect(decideByPoolQuote(poolDev, BAND, REF, 0, 1)).toBeNull();
+    expect(decideByPoolQuote(BAND, 0, 1, 1)).toBeNull();
+    expect(decideByPoolQuote(BAND, REF, 0, 1)).toBeNull();
   });
-  it("経路の見積もりが範囲内か（注記の条件）", () => {
-    expect(routedInBand(BAND, REF, 278.1, 278.34)).toBe(true); // 12/5 の値: 中央 278.22 = −31bps
-    expect(routedInBand(BAND, REF, 256, 257)).toBe(false);
-    expect(routedInBand(BAND, REF, null, 278)).toBe(false);
+  it("経路の見積もりの、判定と同じ側（Premium = Sell、Discount = Buy）が範囲内か（注記の条件）", () => {
+    expect(routedSideInBand("discount", BAND, REF, 278.1, 278.34)).toBe(true); // 12/5 の値: Buy 278.34 = −26bps
+    expect(routedSideInBand("discount", BAND, REF, 278.1, 257)).toBe(false);
+    expect(routedSideInBand("premium", BAND, REF, 278.1, 290)).toBe(true); // Sell 側が範囲内
+    expect(routedSideInBand("premium", BAND, REF, 290, 278)).toBe(false);
+    expect(routedSideInBand("discount", BAND, REF, 278, null)).toBe(false);
+  });
+});
+
+describe("decideByQuote（経路の見積もり。Pool quote が計算できない行）", () => {
+  it("Sell > 参照 ×（1 + 幅）→ confirmed（Premium）。% は Sell の差", () => {
+    const d = decideByQuote(30, 100, 101, 103);
+    expect(d.state).toBe("confirmed");
+    expect(d.decidingBps).toBeCloseTo(100, 6);
+    expect(verdictLabel("outside band", d.decidingBps as number)).toBe("Premium");
+  });
+  it("Buy < 参照 ×（1 − 幅）→ confirmed（Discount）。% は Buy の差", () => {
+    const d = decideByQuote(30, 100, 96, 97);
+    expect(d.state).toBe("confirmed");
+    expect(d.decidingBps).toBeCloseTo(-300, 6);
+    expect(verdictLabel("outside band", d.decidingBps as number)).toBe("Discount");
+  });
+  it("どちらでもない → differ（In line に書き換えない）。中央が範囲外でも、参照が Sell と Buy の間なら differ", () => {
+    expect(decideByQuote(30, 100, 99.9, 100.1).state).toBe("differ");
+    expect(decideByQuote(30, 100, 99, 103).state).toBe("differ");
+  });
+  it("取れない → unconfirmed（Not comparable）", () => {
+    expect(decideByQuote(30, 100, null, null).state).toBe("unconfirmed");
   });
 });
 
@@ -66,16 +105,15 @@ describe("一覧の行（applyQuoteChecks）: 判定の表", () => {
     expect(r.quote).toBeUndefined();
     expect(r.onchain).toBeUndefined();
   });
-  it("2: 12/5 13:02 の GOOGLx — Pool quote が −8% → Discount（onchain）。% は Pool quote の差。経路の見積もりが範囲内なら注記 routed-closer", () => {
-    seedOk("G", 256.9, 257.3); // Pool quote の中央 257.1 = −7.87%
+  it("2: 12/5 13:02 の GOOGLx — Pool quote の Buy が約 257 → Discount（onchain）。% は Buy の差。経路の Buy が範囲内なら注記 routed-closer", () => {
+    seedOk("G", 256.9, 257.3);
     seedRouted("G", 278.1, 278.34);
     const r = row("G");
     applyQuoteChecks([r], infos("G"), Date.now());
     expect(r.onchain).toBe(true);
     expect(r.verdict).toBe("outside band");
     expect(labelOf(r)).toBe("Discount");
-    expect(r.deviationBps).toBeCloseTo((257.1 / REF - 1) * 1e4, 6);
-    expect(r.deviationBps).toBeLessThan(-780);
+    expect(r.deviationBps).toBeCloseTo((257.3 / REF - 1) * 1e4, 6);
     expect(r.poolDeviationBps).toBeCloseTo(poolDev, 6);
     expect(r.onchainNote).toBe("routed-closer");
     expect(r.poolQuote?.state).toBe("ok");
@@ -85,7 +123,7 @@ describe("一覧の行（applyQuoteChecks）: 判定の表", () => {
     expect(r.quote?.state).toBe("differ"); // 経路の見積もりは別の証拠として残る（詳細の 3 枚目のカード）
     expect(isChecking(r)).toBe(false);
   });
-  it("2b: 経路の見積もりも範囲外なら注記なし", () => {
+  it("2b: 経路の Buy も範囲外なら注記なし", () => {
     seedOk("G", 256.9, 257.3);
     seedRouted("G", 256.0, 257.0);
     const r = row("G");
@@ -102,26 +140,35 @@ describe("一覧の行（applyQuoteChecks）: 判定の表", () => {
     expect(isChecking(r)).toBe(false);
     expect(r.onchainNote).toBeUndefined();
   });
-  it("3: Pool quote が参照に近い → In line（注記 printed-away）。% は Pool quote の差", () => {
-    seedOk("N", 278.9, 279.3); // 中央 279.1 = +1bps
+  it("2d: Sell が参照より高い → Premium（onchain）。% は Sell の差", () => {
+    seedOk("H", 281.5, 283);
+    const r = row("H", 800);
+    applyQuoteChecks([r], infos("H"), Date.now());
+    expect(r.onchain).toBe(true);
+    expect(labelOf(r)).toBe("Premium");
+    expect(r.deviationBps).toBeCloseTo((281.5 / REF - 1) * 1e4, 6);
+  });
+  it("3: 参照が Pool quote の Sell と Buy の間 → In line（注記 between）。プール価格が範囲外でも、割高・割安にしない", () => {
+    seedOk("N", 278, 280.5);
     const r = row("N");
     applyQuoteChecks([r], infos("N"), Date.now());
     expect(r.verdict).toBe("in band");
     expect(labelOf(r)).toBe("In line");
-    expect(r.onchainNote).toBe("printed-away");
+    expect(r.onchainNote).toBe("between");
     expect(r.onchain).toBe(true);
-    expect(r.deviationBps).toBeCloseTo((279.1 / REF - 1) * 1e4, 6);
     expect(r.poolDeviationBps).toBeCloseTo(poolDev, 6); // プール価格の差は残る
   });
-  it("3b: Pool quote が逆側に範囲外 → Differ（onchain）", () => {
-    seedOk("O", 290, 292);
+  it("3b: Pool quote が計算できる行では Differ にならない（プール価格と Pool quote の食い違いは普通に起きる）", () => {
+    seedOk("O", 290, 292); // 参照より高く売れる → Premium
     const r = row("O");
     applyQuoteChecks([r], infos("O"), Date.now());
-    expect(r.verdict).toBe("differ");
-    expect(labelOf(r)).toBe("Differ");
-    expect(r.onchain).toBe(true);
+    expect(labelOf(r)).toBe("Premium");
+    const r2 = row("O2", 300);
+    seedOk("O2", 274, 286); // 参照が間
+    applyQuoteChecks([r2], infos("O2"), Date.now());
+    expect(labelOf(r2)).toBe("In line");
   });
-  it("4a: 未対応の DEX → Pool quote は unavailable。指示 22 の表（経路の見積もりが同じ側 → quote-checked の Discount）", () => {
+  it("4a: 未対応の DEX → Pool quote は unavailable。経路の Buy が参照より安い → quote-checked の Discount（% は Buy の差）", () => {
     seedPoolQuote("pool-U", { ok: false, fail: { kind: "unsupported-dex", why: "not a Raydium CLMM pool" } });
     seedRouted("U", 256.9, 257.3);
     const r = row("U");
@@ -131,8 +178,17 @@ describe("一覧の行（applyQuoteChecks）: 判定の表", () => {
     expect(r.onchain).toBeUndefined();
     expect(r.quote?.state).toBe("confirmed");
     expect(labelOf(r)).toBe("Discount");
+    expect(r.deviationBps).toBeCloseTo((257.3 / REF - 1) * 1e4, 6);
   });
-  it("4b: RPC の失敗（計算できなかった）→ 指示 22 の表。経路の見積もりが範囲内 → Differ", () => {
+  it("4a2: 未対応の DEX・経路の Sell が参照より高い → quote-checked の Premium（% は Sell の差）", () => {
+    seedPoolQuote("pool-V", { ok: false, fail: { kind: "unsupported-dex", why: "not a Raydium CLMM pool" } });
+    seedRouted("V", 281.5, 283);
+    const r = row("V", 800);
+    applyQuoteChecks([r], infos("V"), Date.now());
+    expect(labelOf(r)).toBe("Premium");
+    expect(r.deviationBps).toBeCloseTo((281.5 / REF - 1) * 1e4, 6);
+  });
+  it("4b: RPC の失敗（計算できなかった）→ 経路の見積もりの表。参照が Sell と Buy の間 → Differ（In line に書き換えない）", () => {
     seedPoolQuote("pool-F", { ok: false, fail: { kind: "failed", why: "Solana RPC 429" } });
     seedRouted("F", 278.1, 278.34);
     const r = row("F");
@@ -171,7 +227,7 @@ describe("一覧の行（applyQuoteChecks）: 判定の表", () => {
   });
   it("ピルの数え方: onchain の行は Discount / In line に数える（checking にしない）。pending の行だけ checking", () => {
     seedOk("A", 256.9, 257.3);
-    seedOk("B", 278.9, 279.3);
+    seedOk("B", 278, 280.5);
     const rows = [row("A"), row("B"), row("C")];
     applyQuoteChecks(rows, infos("A", "B", "C"), Date.now());
     const s = summarizeChecking(rows);

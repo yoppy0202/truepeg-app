@@ -6,7 +6,7 @@ import { LevelChip, VerdictChip } from "@/app/chip";
 import { useT } from "@/app/i18n";
 import { Term } from "@/app/tip";
 import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
-import { pct, pctRange, usd } from "@/lib/format";
+import { pct, pctAbs, pctRange, usd } from "@/lib/format";
 import { limitNotice } from "@/lib/limitNotice";
 import { rowFromResponse, rowText } from "@/lib/quoteRow";
 import { viaText } from "@/lib/quoteSource";
@@ -310,11 +310,18 @@ export default function CheckPage() {
                     <VerdictChip label={base.verdict} checked={base.onchain} />
                     {base.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
                     {base.verdict === "Differ" ? (
-                      <span>{t("board.differ.pool", { p: pct(base.deviationBps) })} · {t(base.onchain ? "board.differ.pq" : "board.differ.quote", { q: pct(base.quoteDeviationBps) })} ({pctRange(base.bandBps)})</span>
+                      <span>{t("board.differ.pool", { p: pct(base.deviationBps) })} · {t("board.differ.quote", { q: pct(base.quoteDeviationBps) })} ({pctRange(base.bandBps)})</span>
+                    ) : base.onchainNote === "between" && base.poolSides ? (
+                      <span>{t("board.vs.sell", { p: pct(base.poolSides.sellBps) })} · {t("board.vs.buy", { p: pct(base.poolSides.buyBps) })}</span>
                     ) : (
-                      base.verdict !== "Not comparable" && <span>{pct(base.deviationBps)} ({pctRange(base.bandBps)})</span>
+                      base.verdict !== "Not comparable" && (
+                        <span>
+                          {base.onchain ? t(base.verdict === "Discount" ? "board.vs.buy" : "board.vs.sell", { p: pct(base.deviationBps) }) : pct(base.deviationBps)} ({pctRange(base.bandBps)})
+                        </span>
+                      )
                     )}
-                    {base.onchainNote && <span className="dim"> {t(base.onchainNote === "routed-closer" ? "pq.note.routedCloser" : "pq.note.printedAway")}</span>}
+                    {base.onchainNote === "routed-closer" && <span className="dim"> {t("pq.note.routedCloser")}</span>}
+                    {base.onchainNote === "between" && <span className="dim"> {t("pq.note.between", { fee: base.poolSides?.feeRate != null ? pctAbs(base.poolSides.feeRate * 1e4) : "—" })}</span>}
                   </span>
                 </div>
               </div>

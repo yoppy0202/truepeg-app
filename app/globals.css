@@ -172,8 +172,11 @@ dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
 .wb .mid { position: absolute; left: 50%; top: 1px; height: 14px; width: 2px; margin-left: -1px; background: var(--fg); opacity: 0.55; }
 .wb .dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--fg); border: 2px solid var(--card); box-sizing: content-box; margin-top: -2px; }
 .wb .dot.hollow { background: transparent; border-color: var(--muted); }
-/* Pool quote（onchain）: 二重丸 */
-.wb .dot.ring { background: radial-gradient(circle, var(--fg) 0 2px, var(--card) 2.5px); border-color: var(--fg); }
+/* Pool quote（onchain）: Sell〜Buy の太い線分。経路の見積もりは細い破線の線分。プール価格（最後の約定）は小さな点 */
+.wb .seg { position: absolute; box-sizing: border-box; }
+.wb .seg.pq { top: 5px; height: 6px; border-radius: 3px; background: var(--fg); opacity: 0.85; }
+.wb .seg.routed { top: 13px; height: 0; border-top: 2px dashed var(--muted); }
+.wb .dot.small { top: 6px; width: 4px; height: 4px; margin-left: -2px; margin-top: 0; border-width: 1px; background: var(--warn); border-color: var(--card); }
 .badge.onchain { border-color: var(--fg); }
 .wb.na { border: 1px dashed var(--muted); border-radius: 8px; height: 12px; margin-top: 2px; }
 
@@ -187,8 +190,12 @@ dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
 .bigband .pt { position: absolute; top: 14px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; box-sizing: border-box; }
 .bigband .pt.quote { background: var(--fg); border: 2px solid var(--card); }
 .bigband .pt.pool { background: var(--card); border: 2px dashed var(--warn); }
-.bigband .pt.pq { top: 12px; width: 20px; height: 20px; margin-left: -10px; background: radial-gradient(circle, var(--fg) 0 3px, var(--card) 3.5px); border: 2px solid var(--fg); }
-.bigband .legend i.pq { background: radial-gradient(circle, var(--fg) 0 2px, var(--card) 2.5px); border: 2px solid var(--fg); }
+/* 大きな帯: Pool quote = Sell〜Buy の太い線分、経路の見積もり = 細い破線の線分、プール価格 = 小さな点 */
+.bigband .scale .seg { position: absolute; box-sizing: border-box; }
+.bigband .scale .seg.pq { top: 17px; height: 10px; border-radius: 5px; background: var(--fg); opacity: 0.85; }
+.bigband .scale .seg.routed { top: 33px; height: 0; border-top: 3px dashed var(--muted); }
+.bigband .legend i.pq { background: var(--fg); border-radius: 3px; width: 18px; height: 6px; }
+.bigband .legend i.rt { border-top: 2px dashed var(--muted); width: 18px; height: 0; border-radius: 0; }
 .bigband .legend { display: flex; gap: var(--s4); flex-wrap: wrap; color: var(--muted); font-size: var(--fs-xs); margin-top: var(--s3); }
 .bigband .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; box-sizing: border-box; }
 .bigband .legend i.q { background: var(--fg); }
