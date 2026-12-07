@@ -40,6 +40,9 @@ export type CheckBase = {
   deviationBps: number | null;
   /** 判定が Differ のとき、見積もりの中央での差（bps）。それ以外は null */
   quoteDeviationBps: number | null;
+  /** 判定が Pool quote（プールの状態から計算）で決まった（チップの横に「onchain」と注記） */
+  onchain: boolean;
+  onchainNote?: "routed-closer" | "printed-away";
   /** 信頼区間の幅（内部単位 1/100 %）。参照が無ければ null */
   bandBps: number | null;
   referencePrice: number | null;
@@ -93,8 +96,11 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
     checks,
     attention: attentionCount(checks),
     verdict: verdictLabel(row.verdict, row.deviationBps),
-    deviationBps: row.deviationBps,
-    quoteDeviationBps: row.verdict === "differ" ? (row.quote?.midDeviationBps ?? null) : null,
+    // Pool quote で決まった Differ は、プールの約定の差と Pool quote の差を並べる（deviationBps は Pool quote の差で持っている）
+    deviationBps: row.verdict === "differ" && row.onchain ? (row.poolDeviationBps ?? row.deviationBps) : row.deviationBps,
+    quoteDeviationBps: row.verdict === "differ" ? (row.onchain ? row.deviationBps : (row.quote?.midDeviationBps ?? null)) : null,
+    onchain: !!row.onchain,
+    onchainNote: row.onchainNote,
     bandBps: row.bandBps,
     referencePrice: row.reference?.price ?? null,
     pricePerShare: row.perShare,

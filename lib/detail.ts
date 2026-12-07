@@ -64,6 +64,9 @@ export type TokenDetail = {
   poolsSameSide: { n: number; m: number } | null;
   /** outside band のとき、見積もりでの確認の結果 */
   quoteCheck: QuoteCheck | null;
+  /** メインのプールのアドレスと、表示する流動性（チェーン上で確かめられたらその値） */
+  poolAddress: string;
+  mainReserve: number | null;
   /** Pool quote（プールの状態から計算。Raydium CLMM だけ）。開いたとき計算する */
   poolQuote: PoolQuoteView | null;
   /** 判定が Pool quote で決まった（チップに「onchain」） */
@@ -231,6 +234,8 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     poolDeviationBps: dev,
     executable,
     quoteCheck,
+    poolAddress: entry.poolAddress,
+    mainReserve: mainRow?.reserve ?? null,
     poolQuote,
     onchain,
     onchainNote,
