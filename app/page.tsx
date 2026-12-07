@@ -68,6 +68,7 @@ function VerdictCell({ r, tt }: { r: BoardRow; tt: T }) {
   return (
     <span className="verdict" title={label === "Not comparable" ? d(r.why) : undefined}>
       <VerdictChip label={label} checked={checked} checking={isChecking(r)} />
+      {r.refLagging && <span className="badge" title={t("lag.chip.tip")}>{t("lag.chip")}</span>}
       {checked && quoteAgeMin(r) === null && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{t("q.checked")}</span>}
       {checked && quoteAgeMin(r) !== null && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{quoteAgeMin(r) === 0 ? t("q.ageNow") : t("q.age", { n: quoteAgeMin(r) as number })}</span>}
       {note && <span className="rownote">{note}</span>}
@@ -264,6 +265,7 @@ export default function Page() {
           <Summary board={board} now={now} tt={tt} />
           {board.stale && <p className="warn">{t("board.stale", { t: hhmm(board.asOf) })}</p>}
           {board.warnings.map((w) => <p className="warn" key={w}>{tt.d(w)}</p>)}
+          {board.lag && <p className="warn">{t("lag.banner", { n: board.lag.ageMin })}</p>}
 
           <div className="filters" role="group" aria-label={t("board.filter")}>
             {[...FILTERS, ...(sum.checking > 0 ? [{ id: "checking" as Filter, key: "board.f.checking" as Key }] : [])].map((f) => (

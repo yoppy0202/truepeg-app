@@ -39,6 +39,21 @@ export function gapCells(r: BoardRow): { premium: string; without: string } {
 /** 見積もりの確認中（Jupiter の $1,000 の見積もりを背景で取っている最中）。確認が終わるまで Premium / Discount とは言わない */
 export const isChecking = (r: BoardRow): boolean => r.quote?.state === "pending";
 
+/** 参照が遅れているかもしれない行に印を付ける（表示だけ。判定・%・幅は変えない）。
+ *  同じ向き（Premium だけ、または Discount だけ）の quote-checked（confirmed）が minTokens 銘柄以上あるとき、その向きの行に refLagging を付ける。
+ *  向きが混ざっていても、片方が minTokens 以上ならその向きだけ。戻り値は、印を付けた行の参照の古さの中央値（分）。印が無ければ null */
+export function markLagging(rows: BoardRow[], minTokens: number): { ageMin: number } | null {
+  const confirmed = rows.filter((r) => r.quote?.state === "confirmed" && r.reference);
+  const up = confirmed.filter((r) => labelOf(r) === "Premium");
+  const down = confirmed.filter((r) => labelOf(r) === "Discount");
+  const flagged = [...(up.length >= minTokens ? up : []), ...(down.length >= minTokens ? down : [])];
+  for (const r of flagged) r.refLagging = true;
+  if (flagged.length === 0) return null;
+  const ages = flagged.map((r) => (r.refAgeSec ?? 0) / 60).sort((a, b) => a - b);
+  const mid = ages.length % 2 ? ages[(ages.length - 1) / 2] : (ages[ages.length / 2 - 1] + ages[ages.length / 2]) / 2;
+  return { ageMin: Math.max(1, Math.round(mid)) };
+}
+
 /** 前回の確かめからの経過（分、切り捨て）。経過を出さない行（確かめていない・確認中）は null */
 export const quoteAgeMin = (r: BoardRow): number | null => (r.quote?.ageSec === undefined ? null : Math.floor(r.quote.ageSec / 60));
 

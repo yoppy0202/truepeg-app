@@ -72,6 +72,21 @@ export function backgroundAllowed(now = Date.now(), perMin = QUOTE_BG_PER_MIN): 
   bg.times = bg.times.filter((t) => now - t < 60_000);
   return bg.times.length < perMin;
 }
+/** 背景の見積もりを need 回（既定 2 = Sell + Buy）続けて出せるようになるまでの待ち（ミリ秒）。出せるなら 0。
+ *  利用者の見積もりが進行中なら 2 秒おきに見直す。順番待ちの処理が、枠が空くまで眠る長さに使う */
+export function backgroundWaitMs(now = Date.now(), need = 2, perMin = QUOTE_BG_PER_MIN): number {
+  if (bg.userInflight > 0) return 2_000;
+  const yieldLeft = BG_YIELD_MS - (now - bg.lastUserAt);
+  if (yieldLeft > 0) return yieldLeft;
+  bg.times = bg.times.filter((t) => now - t < 60_000);
+  return waitForSlots(bg.times, now, need, perMin);
+}
+/** 直近 1 分の呼び出し時刻（古い順）から、need 回分の枠が空くまでの待ち（ミリ秒）。空いていれば 0（純関数。テスト用に分けてある） */
+export function waitForSlots(times: number[], now: number, need: number, perMin: number): number {
+  const live = times.filter((t) => now - t < 60_000);
+  const over = live.length + need - perMin;
+  return over <= 0 ? 0 : Math.max(1, live[over - 1] + 60_000 - now + 50);
+}
 /** テスト用 */
 export const resetBackground = () => {
   bg.times = [];

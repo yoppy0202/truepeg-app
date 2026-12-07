@@ -1,16 +1,18 @@
 // 範囲外（outside band）の行を、実際に取引できる価格（Jupiter の $1,000 の Sell と Buy の見積もり）で確かめる。
 // プール価格（CoinGecko）は約定の少ないプールで古いことがある。見積もりの 1 株あたり（倍率を入れた値）の中央が参照価格の範囲の内側なら、
 // 「割安・割高」は実在しない。呼び出しは背景で行い、一覧の応答を待たせない（後から埋まる）。
-import { QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, QUOTE_SHOW_MAX_MS } from "./params";
-import { USDC_MINT, quoteBackground, sellAmountRaw, summarizeBuy, summarizeSell } from "./jupiter";
+// 順番待ち: 範囲外の行を列に入れ、背景の枠（1 分 QUOTE_BG_PER_MIN 回）の中で、流動性の大きい順に 1 行（Sell + Buy の 2 回）ずつ確かめる。
+// 枠を使い切ったら次の 1 分に続きから。1 回の更新あたりの行数の上限は無い（上限は 1 分 8 回・利用者優先・全体の 1 分 20 回・1 日 4,000 回）。
+import { QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, QUOTE_RETRY_MS, QUOTE_SHOW_MAX_MS } from "./params";
+import { USDC_MINT, backgroundWaitMs, quoteBackground, sellAmountRaw, summarizeBuy, summarizeSell } from "./jupiter";
 import type { Multiplier, QuoteCheck } from "./types";
 
-export { QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD };
+export { QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, QUOTE_RETRY_MS };
 
 /** 判定の確かめ。
  *  - in-line: 見積もりの中央が範囲（band）の内側 → In line（プール価格が古い）
  *  - confirmed: 中央が、プール価格の差と同じ向きに範囲の外 → Premium / Discount（見積もりで確認済み）
- *  - unconfirmed: 見積もりが取れない・経路なし → 判定はそのまま出すが「unconfirmed」
+ *  - unconfirmed: 実際に試して見積もりが取れない・経路なし → Not comparable（quote unavailable）。試していない行には使わない（試していない行は pending）
  *  - disagree: 見積もりは取れたが、中央がプール価格と逆向きに範囲の外 → 判定は出さない（Not comparable。理由 pool price and quote disagree）
  *  mid の差は、見積もりの中央と参照価格の差（bps）。一覧の % はこの値を出す */
 export function decideByQuote(poolDevBps: number, bandBps: number, refPrice: number, sellPerShare: number | null, buyPerShare: number | null): QuoteCheck {
@@ -25,14 +27,30 @@ export function decideByQuote(poolDevBps: number, bandBps: number, refPrice: num
 
 export { QUOTE_NOTE_IN_LINE, WHY_DISAGREE } from "./quoteNotes";
 
+export type CheckTarget = { ticker: string; mint: string; poolPrice: number; decimals: number; multiplier: Multiplier; reserve: number };
+
 /** 確かめた結果（1 株あたりの実効価格）。キャッシュするのは成功と経路なしだけ（失敗はキャッシュしない） */
 type Cached = { at: number; sell: number | null; buy: number | null };
-const g = globalThis as unknown as { __qcheck?: { cache: Map<string, Cached>; inflight: Set<string> } };
-const st = (g.__qcheck ??= { cache: new Map(), inflight: new Set() });
+/** 順番待ちの 1 件。notBefore より前には取りに行かない（失敗後の取り直しの待ち） */
+type Queued = CheckTarget & { notBefore: number };
+/** 実際に試して取れなかった記録。final = 取り直しでも取れなかった（Not comparable を出す。QUOTE_CHECK_TTL_MS たつと消えて、次の 15 分の取り直しでまた試す） */
+type Failure = { at: number; final: boolean };
+type State = { cache: Map<string, Cached>; queue: Map<string, Queued>; inflight: Set<string>; failures: Map<string, Failure>; running: boolean };
+const g = globalThis as unknown as { __qcheck?: State };
+const st = (g.__qcheck ??= { cache: new Map(), queue: new Map(), inflight: new Set(), failures: new Map(), running: false });
+st.queue ??= new Map();
+st.failures ??= new Map();
+st.running ??= false;
+let gen = 0;
 
+/** テスト用。進行中の順番待ちの処理は、世代が変わるので結果を書かずに終わる */
 export const resetQuoteChecks = () => {
+  gen++;
+  st.running = false;
   st.cache.clear();
+  st.queue.clear();
   st.inflight.clear();
+  st.failures.clear();
 };
 
 /** キャッシュ内の確かめ（15 分以内）。無ければ undefined */
@@ -50,37 +68,97 @@ export function lastCheck(ticker: string, now = Date.now()): { sell: number | nu
   return age < QUOTE_SHOW_MAX_MS ? { sell: c.sell, buy: c.buy, ageSec: Math.floor(age / 1000), fresh: age < QUOTE_CHECK_TTL_MS } : undefined;
 }
 
-export type CheckTarget = { ticker: string; mint: string; poolPrice: number; decimals: number; multiplier: Multiplier; reserve: number };
-
-/** 対象のうち、キャッシュに無いものを背景で確かめる（待たない）。流動性の大きい順に最大 QUOTE_CHECK_MAX_ROWS 行 */
-export function scheduleChecks(targets: CheckTarget[], now = Date.now()): string[] {
-  const picked = [...targets].sort((a, b) => b.reserve - a.reserve).slice(0, QUOTE_CHECK_MAX_ROWS);
-  const todo = picked.filter((t) => !cachedCheck(t.ticker, now) && !st.inflight.has(t.ticker));
-  if (todo.length > 0) {
-    for (const t of todo) st.inflight.add(t.ticker);
-    void (async () => {
-      for (const t of todo) {
-        try {
-          await runCheck(t);
-        } catch {
-          // 背景の確認の失敗は一覧に影響させない（次の更新でやり直す）
-        } finally {
-          st.inflight.delete(t.ticker);
-        }
-      }
-    })();
-  }
-  return picked.map((t) => t.ticker);
+/** 実際に試して、取り直しでも取れなかったか（前回の結果が無い行の「quote unavailable」の根拠。試していない行は false） */
+export function failedFinal(ticker: string, now = Date.now()): boolean {
+  const f = st.failures.get(ticker);
+  return !!f && f.final && now - f.at < QUOTE_CHECK_TTL_MS;
 }
 
-async function runCheck(t: CheckTarget): Promise<void> {
+/** 順番待ちの列に入れる（待たない）。15 分以内の結果がある・順番待ち中・確認中・取り直しでも取れなかった（15 分以内）行は入れない。
+ *  取り出しは流動性の大きい順。戻り値は新しく列に入れた銘柄 */
+export function scheduleChecks(targets: CheckTarget[], now = Date.now()): string[] {
+  const added: string[] = [];
+  for (const t of targets) {
+    if (cachedCheck(t.ticker, now) || st.inflight.has(t.ticker)) continue;
+    const f = st.failures.get(t.ticker);
+    if (f && now - f.at >= QUOTE_CHECK_TTL_MS) st.failures.delete(t.ticker); // 次の 15 分の取り直し
+    else if (f?.final) continue;
+    const q = st.queue.get(t.ticker);
+    if (q) {
+      st.queue.set(t.ticker, { ...t, notBefore: q.notBefore }); // 最新のプール価格・流動性に差し替える（順番は保つ）
+      continue;
+    }
+    st.queue.set(t.ticker, { ...t, notBefore: 0 });
+    added.push(t.ticker);
+  }
+  if (st.queue.size > 0) void drain();
+  return added;
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((done) => {
+    const h = setTimeout(done, Math.max(1, ms));
+    (h as { unref?: () => void }).unref?.();
+  });
+
+/** 順番待ちを 1 本の処理で順に片づける。枠（1 分 8 回）が 2 回分空くまで眠り、空いたら流動性の大きい順に 1 行 */
+async function drain(): Promise<void> {
+  if (st.running) return;
+  st.running = true;
+  const mine = gen;
+  try {
+    while (mine === gen && st.queue.size > 0) {
+      const now = Date.now();
+      const ready = [...st.queue.values()].filter((t) => t.notBefore <= now).sort((a, b) => b.reserve - a.reserve);
+      if (ready.length === 0) {
+        await sleep(Math.min(...[...st.queue.values()].map((t) => t.notBefore)) - now);
+        continue;
+      }
+      const wait = backgroundWaitMs(now);
+      if (wait > 0) {
+        await sleep(wait);
+        continue;
+      }
+      const t = ready[0];
+      st.queue.delete(t.ticker);
+      st.inflight.add(t.ticker);
+      let outcome: "ok" | "failed" | "skipped" = "failed";
+      try {
+        outcome = await runCheck(t);
+      } catch {
+        outcome = "failed"; // 背景の確認の失敗は一覧に影響させない
+      } finally {
+        st.inflight.delete(t.ticker);
+      }
+      if (mine !== gen) return; // reset された（テスト）
+      if (outcome === "ok") {
+        st.failures.delete(t.ticker);
+      } else if (outcome === "skipped") {
+        // 道を譲った・全体の上限: 試していない。失敗にせず、少し待って列に戻す
+        st.queue.set(t.ticker, { ...t, notBefore: Date.now() + 5_000 });
+      } else if (!st.failures.get(t.ticker) || st.failures.get(t.ticker)?.final) {
+        // 実際に試して取れなかった: 1 分後に 1 回だけ取り直す
+        const at = Date.now();
+        st.failures.set(t.ticker, { at, final: false });
+        st.queue.set(t.ticker, { ...t, notBefore: at + QUOTE_RETRY_MS });
+      } else {
+        st.failures.set(t.ticker, { at: Date.now(), final: true }); // 取り直しでも取れなかった → Not comparable（quote unavailable）
+      }
+    }
+  } finally {
+    if (mine === gen) st.running = false;
+  }
+}
+
+async function runCheck(t: CheckTarget): Promise<"ok" | "failed" | "skipped"> {
   const raw = sellAmountRaw(QUOTE_CHECK_USD, t.poolPrice, t.decimals);
   const sell = await quoteBackground(t.mint, USDC_MINT, raw);
-  if (sell === null) return; // 道を譲った・上限: やらなかった（キャッシュしない。次の更新でやり直す）
+  if (sell === null) return "skipped";
   const buy = await quoteBackground(USDC_MINT, t.mint, Math.round(QUOTE_CHECK_USD * 1e6));
-  if (buy === null) return;
-  if (sell.reason === "unavailable" || buy.reason === "unavailable") return; // 失敗はキャッシュしない
+  if (buy === null) return "skipped";
+  if (sell.reason === "unavailable" || buy.reason === "unavailable") return "failed"; // 実際に試して取れなかった（キャッシュしない）
   const s = sell.out === null ? null : summarizeSell(QUOTE_CHECK_USD, raw, sell.out, t.decimals, t.multiplier, null).pricePerShare;
   const b = buy.out === null ? null : summarizeBuy(QUOTE_CHECK_USD, buy.out, t.decimals, t.multiplier, null).pricePerShare;
   st.cache.set(t.ticker, { at: Date.now(), sell: s, buy: b }); // 経路なし（null）もキャッシュ
+  return "ok";
 }
