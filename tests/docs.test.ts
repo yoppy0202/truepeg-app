@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { pctAbs } from "@/lib/format";
-import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, ONCHAIN_TTL_MS, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD, THRESHOLDS, UNRELIABLE_GAP } from "@/lib/params";
+import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, LAG_MIN_TOKENS, QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, ONCHAIN_TTL_MS, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD, THRESHOLDS, UNRELIABLE_GAP } from "@/lib/params";
 
 const readme = readFileSync("README.md", "utf8");
 const method = readFileSync("app/method/content-en.tsx", "utf8");
@@ -27,7 +27,8 @@ describe("README のしきい値と式は params.ts と一致する", () => {
     ["Stale price: 最後の約定", `more than ${LAST_TRADE_MAX_MIN} minutes ago`],
     ["Stale price: 約定数", `fewer than ${MIN_TRADES_H1} trades in the last hour`],
     ["Quote check: 額", `${usd(QUOTE_CHECK_USD)} Jupiter quote`],
-    ["Quote check: 行数", `At most ${QUOTE_CHECK_MAX_ROWS} rows per refresh`],
+    ["Quote check: 順番待ち", "wait in a queue and are checked one at a time"],
+    ["Reference may be lagging: 銘柄数", `at least ${LAG_MIN_TOKENS} tokens are quote-checked as Premium (or at least ${LAG_MIN_TOKENS} as Discount)`],
     ["Quote check: キャッシュ", `cached for ${QUOTE_CHECK_TTL_MS / 60_000} minutes`],
     ["Quote check: 背景の上限", `at most ${QUOTE_BG_PER_MIN} background quotes per minute`],
     ["Largest size", `price impact under ${THRESHOLDS.ladderPct.toFixed(2)}%`],

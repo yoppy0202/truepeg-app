@@ -3,6 +3,7 @@ import { judge } from "@/lib/band";
 import { decideByQuote } from "@/lib/quoteCheck";
 import { gapCells, quoteAgeMin } from "@/lib/boardView";
 import { verdictLabel } from "@/lib/band";
+import { LAG_MIN_TOKENS } from "@/lib/params";
 
 describe("見積もりでの確かめ（decideByQuote）: 3 通り + 取れないとき", () => {
   const REF = 283.85;
@@ -52,7 +53,7 @@ describe("A: 約定が少ないプールは判定を出さない（理由の文�
 
 // ---- scheduleChecks / applyQuoteChecks（Jupiter を差し替えて） ----
 type R = { out: number | null; reason: "insufficient liquidity" | "unavailable" | null };
-const jup = vi.hoisted(() => ({ calls: 0, sell: { out: 28_500_000, reason: null } as R, buy: { out: 3_520_000_000, reason: null } as R | null }));
+const jup = vi.hoisted(() => ({ calls: 0, order: [] as string[], sell: { out: 28_500_000, reason: null } as R, buy: { out: 3_520_000_000, reason: null } as R | null }));
 vi.mock("@/lib/jupiter", async (orig) => {
   const real = await orig<typeof import("@/lib/jupiter")>();
   return {
@@ -60,6 +61,7 @@ vi.mock("@/lib/jupiter", async (orig) => {
     quoteBackground: async (input: string) => {
       jup.calls++;
       const isSell = input !== real.USDC_MINT;
+      jup.order.push(isSell ? input : "USDC");
       return isSell ? jup.sell : jup.buy;
     },
   };
@@ -79,20 +81,55 @@ describe("確かめの予約・キャッシュ・行への反映", () => {
     jup.calls = 0;
   });
 
-  it("最大 6 行（流動性の大きい順）。15 分以内の同じ行はもう呼ばない。15 分たてば取り直す", async () => {
+  it("指示 20 の 1: 行数の上限は無い。9 行すべてを列に入れ、流動性の大きい順に 1 行ずつ（Sell + Buy）。15 分以内の同じ行はもう呼ばない", async () => {
     const q = await import("@/lib/quoteCheck");
+    jup.order = [];
     const t0 = Date.now();
     const ts = Array.from({ length: 9 }, (_, i) => target(`T${i}`, 1000 * (i + 1)));
-    const picked = q.scheduleChecks(ts, t0);
-    expect(picked).toEqual(["T8", "T7", "T6", "T5", "T4", "T3"]);
+    const added = q.scheduleChecks(ts, t0);
+    expect(added).toHaveLength(9);
     await flush();
-    expect(jup.calls).toBe(12); // 6 行 × (Sell + Buy)
+    expect(jup.calls).toBe(18); // 9 行 × (Sell + Buy)
+    expect(jup.order.filter((m) => m !== "USDC")).toEqual(["T8", "T7", "T6", "T5", "T4", "T3", "T2", "T1", "T0"]); // Sell の順 = 流動性の大きい順
     expect(q.cachedCheck("T8", Date.now())).toBeDefined();
     q.scheduleChecks(ts, t0 + 1000);
     await flush();
-    expect(jup.calls).toBe(12); // キャッシュ内
+    expect(jup.calls).toBe(18); // キャッシュ内
     expect(q.cachedCheck("T8", Date.now() + 14 * 60_000)).toBeDefined();
     expect(q.cachedCheck("T8", Date.now() + 16 * 60_000)).toBeUndefined(); // 15 分で切れる
+  });
+
+  it("実際に試して取れなかった行は、1 分後に 1 回だけ取り直す。それでも取れなければ final（quote unavailable）。試す前・取り直しの待ちの間は final ではない", async () => {
+    vi.useFakeTimers();
+    try {
+      const q = await import("@/lib/quoteCheck");
+      jup.sell = { out: null, reason: "unavailable" };
+      const t0 = Date.now();
+      q.scheduleChecks([target("F", 1)], t0);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(jup.calls).toBe(2); // 1 回目（Sell + Buy）
+      expect(q.failedFinal("F", Date.now())).toBe(false); // 取り直しの待ち（まだ Checking quote…）
+      expect(q.cachedCheck("F")).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(jup.calls).toBe(2); // 1 分たつまでは取り直さない
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(jup.calls).toBe(4); // 取り直し 1 回
+      expect(q.failedFinal("F", Date.now())).toBe(true);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(jup.calls).toBe(4); // それ以上は 15 分たつまで試さない
+      q.scheduleChecks([target("F", 1)], Date.now());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(jup.calls).toBe(4);
+      // 15 分たつと、次の取り直しでまた試す
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+      expect(q.failedFinal("F", Date.now())).toBe(false);
+      q.scheduleChecks([target("F", 1)], Date.now());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(jup.calls).toBe(6);
+    } finally {
+      jup.sell = { out: 28_500_000, reason: null };
+      vi.useRealTimers();
+    }
   });
 
   it("失敗（unavailable）はキャッシュしない。経路なしはキャッシュする", async () => {
@@ -101,6 +138,7 @@ describe("確かめの予約・キャッシュ・行への反映", () => {
     q.scheduleChecks([target("F", 1)], Date.now());
     await flush();
     expect(q.cachedCheck("F")).toBeUndefined();
+    q.resetQuoteChecks();
     jup.sell = { out: null, reason: "insufficient liquidity" };
     jup.buy = { out: null, reason: "insufficient liquidity" };
     q.scheduleChecks([target("N", 1)], Date.now());
@@ -110,13 +148,38 @@ describe("確かめの予約・キャッシュ・行への反映", () => {
     jup.buy = { out: 3_520_000_000, reason: null };
   });
 
-  it("背景が譲った（null）ときはキャッシュせず、次の更新でやり直す", async () => {
-    const q = await import("@/lib/quoteCheck");
-    jup.buy = null;
-    q.scheduleChecks([target("D", 1)], Date.now());
-    await flush();
-    expect(q.cachedCheck("D")).toBeUndefined();
-    jup.buy = { out: 3_520_000_000, reason: null };
+  it("背景が譲った（null）ときは、試していないので失敗にせず（quote unavailable を出さない）、5 秒後に列に戻して続ける", async () => {
+    vi.useFakeTimers();
+    try {
+      const q = await import("@/lib/quoteCheck");
+      jup.buy = null;
+      q.scheduleChecks([target("D", 1)], Date.now());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(q.cachedCheck("D")).toBeUndefined();
+      expect(q.failedFinal("D", Date.now())).toBe(false);
+      jup.buy = { out: 3_520_000_000, reason: null };
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(q.cachedCheck("D")).toBeDefined(); // 続きから取れた
+      expect(q.failedFinal("D", Date.now())).toBe(false);
+    } finally {
+      jup.buy = { out: 3_520_000_000, reason: null };
+      vi.useRealTimers();
+    }
+  });
+
+  it("背景の枠（1 分 8 回）: 空いていれば待たない。2 回分に足りなければ、古い呼び出しが 1 分たつまで待つ", async () => {
+    const { waitForSlots } = await import("@/lib/jupiter");
+    const now = 1_000_000;
+    expect(waitForSlots([], now, 2, 8)).toBe(0);
+    expect(waitForSlots(Array.from({ length: 6 }, (_, i) => now - 10_000 + i), now, 2, 8)).toBe(0); // 6 + 2 = 8 まで
+    // 7 回使った（古い順に now-30s ...）: 2 回分には 1 回足りない → 最も古い 1 件が 1 分たつまで
+    const used7 = Array.from({ length: 7 }, (_, i) => now - 30_000 + i * 1000);
+    expect(waitForSlots(used7, now, 2, 8)).toBe(used7[0] + 60_000 - now + 50);
+    // 8 回使った: 2 回分空くには 2 件が古くなるまで
+    const used8 = Array.from({ length: 8 }, (_, i) => now - 30_000 + i * 1000);
+    expect(waitForSlots(used8, now, 2, 8)).toBe(used8[1] + 60_000 - now + 50);
+    // 1 分より前の呼び出しは数えない
+    expect(waitForSlots(Array.from({ length: 8 }, () => now - 61_000), now, 2, 8)).toBe(0);
   });
 });
 
@@ -177,14 +240,29 @@ describe("applyQuoteChecks: 行の判定と % の出どころ", () => {
     expect(gapCells(u).premium).toBe("—");
   });
 
-  it("7 行目以降は確かめず unconfirmed（Not comparable）", async () => {
+  it("指示 20 の 1: 8 行とも、順番が来るまでは pending（Checking quote…）。試していない行に quote unavailable を出さない", async () => {
     const { applyQuoteChecks } = await import("@/lib/board");
     const names = Array.from({ length: 8 }, (_, i) => `R${i}`);
     const rows = names.map((n, i) => row(n, -200, 1e6 - i)) as never as import("@/lib/types").BoardRow[];
     applyQuoteChecks(rows, infos(...names), Date.now());
-    expect(rows.filter((r) => r.quote?.state === "pending")).toHaveLength(6);
-    expect(rows.filter((r) => r.quote?.state === "unconfirmed")).toHaveLength(2);
-    expect(rows.filter((r) => r.quote?.state === "unconfirmed").every((r) => r.verdict === "not comparable")).toBe(true);
+    expect(rows.filter((r) => r.quote?.state === "pending")).toHaveLength(8);
+    expect(rows.filter((r) => r.quote?.state === "unconfirmed")).toHaveLength(0);
+    expect(rows.every((r) => r.verdict === "outside band")).toBe(true);
+  });
+
+  it("実際に試して取り直しでも取れなかった行（final）だけ unconfirmed → Not comparable", async () => {
+    const { applyQuoteChecks } = await import("@/lib/board");
+    const gl = globalThis as unknown as { __qcheck: { failures: Map<string, { at: number; final: boolean }> } };
+    const now = Date.now();
+    gl.__qcheck.failures.set("X", { at: now - 1000, final: true });
+    gl.__qcheck.failures.set("Y", { at: now - 1000, final: false }); // 取り直しの待ち
+    const rows = [row("X", -200, 2e6), row("Y", -200, 1e6)] as never as import("@/lib/types").BoardRow[];
+    applyQuoteChecks(rows, infos("X", "Y"), now);
+    expect(rows[0].quote?.state).toBe("unconfirmed");
+    expect(rows[0].verdict).toBe("not comparable");
+    expect(rows[0].why).toBe("quote unavailable: could not confirm the pool price");
+    expect(rows[1].quote?.state).toBe("pending");
+    expect(rows[1].verdict).toBe("outside band");
   });
 });
 
@@ -277,8 +355,30 @@ describe("前回の確かめを出し続ける（stale-while-revalidate）", () 
     expect(quoteAgeMin({ quote: { ageSec: 30 } } as never)).toBe(0);
   });
 
-  it("背景は 1 分 8 回まで: 6 行は 12 回要るので、1 回の更新では 2 行が取れずに残る（確認中が続いた原因の 1 つ）", async () => {
-    const q = await import("@/lib/quoteCheck");
-    expect(q.QUOTE_CHECK_MAX_ROWS * 2).toBeGreaterThan(q.QUOTE_BG_PER_MIN);
+  it("参照の遅れの注意: 同じ向きの確認済みが 3 銘柄以上のときだけ。混ざった向きでは出ない。判定は変えない", async () => {
+    const { markLagging } = await import("@/lib/boardView");
+    const mk = (t: string, dev: number, state = "confirmed", ageSec = 600) =>
+      ({ ticker: t, verdict: "outside band", deviationBps: dev, reference: {}, refAgeSec: ageSec, quote: { state } }) as unknown as import("@/lib/types").BoardRow;
+    // Discount 3 銘柄 → 出る（N は参照の古さの中央値の分）
+    const three = [mk("A", -200, "confirmed", 540), mk("B", -150, "confirmed", 600), mk("C", -300, "confirmed", 660)];
+    expect(markLagging(three, 3)).toEqual({ ageMin: 10 });
+    expect(three.every((r) => r.refLagging === true)).toBe(true);
+    expect(three.every((r) => r.verdict === "outside band" && r.quote?.state === "confirmed")).toBe(true); // 判定は変えない
+    // 2 銘柄 → 出ない
+    const two = [mk("A", -200), mk("B", -150)];
+    expect(markLagging(two, 3)).toBeNull();
+    expect(two.some((r) => r.refLagging)).toBe(false);
+    // 混ざった向き（Discount 2 + Premium 2）→ 出ない
+    const mixed = [mk("A", -200), mk("B", -150), mk("C", 200), mk("D", 250)];
+    expect(markLagging(mixed, 3)).toBeNull();
+    expect(mixed.some((r) => r.refLagging)).toBe(false);
+    // Discount 3 + Premium 1 → Discount の 3 行だけ
+    const mixed2 = [mk("A", -200), mk("B", -150), mk("C", -250), mk("D", 250)];
+    expect(markLagging(mixed2, 3)).not.toBeNull();
+    expect(mixed2.map((r) => !!r.refLagging)).toEqual([true, true, true, false]);
+    // 確認済みでない行（in-line・pending・unconfirmed）は数えない
+    const notConfirmed = [mk("A", -200), mk("B", -150), mk("C", -250, "pending")];
+    expect(markLagging(notConfirmed, 3)).toBeNull();
+    expect(LAG_MIN_TOKENS).toBe(3);
   });
 });

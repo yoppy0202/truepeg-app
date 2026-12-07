@@ -104,6 +104,8 @@ export type BoardRow = {
   poolDeviationBps?: number | null;
   /** 見積もりが In line なのにプール価格が離れている（Stale pool price） */
   stalePoolPrice?: boolean;
+  /** 同じ回に同じ向きの quote-checked が LAG_MIN_TOKENS 銘柄以上: 参照価格が遅れているだけかもしれない（表示だけ。判定は変えない） */
+  refLagging?: boolean;
 };
 
 export type Board = {
@@ -118,6 +120,8 @@ export type Board = {
   /** 先物の参照が取れていない（全銘柄が Not comparable。理由は reference temporarily unavailable） */
   refUnavailable: boolean;
   warnings: string[];
+  /** 参照価格が遅れているかもしれない注意（無ければ未設定）。ageMin = 該当行の参照の古さの中央値（分） */
+  lag?: { ageMin: number };
   /** 今日（UTC）の CoinGecko 呼び出し回数と上限 */
   cgCalls: { today: number; limit: number };
 };

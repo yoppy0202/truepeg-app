@@ -16,9 +16,12 @@ export const MIN_TRADES_H1 = 5;
 
 /** 範囲外の行を、実際の見積もり（Jupiter）で確かめる: 見積もりの額（USD、Sell と Buy）、1 回の更新で確かめる最大の行数、結果のキャッシュ、背景の確認の 1 分あたりの上限 */
 export const QUOTE_CHECK_USD = 1_000;
-export const QUOTE_CHECK_MAX_ROWS = 6;
+/** 実際に試して見積もりが取れなかった行を、取り直すまでの待ち（1 回だけ。それでも取れなければ Not comparable） */
+export const QUOTE_RETRY_MS = 60_000;
 export const QUOTE_CHECK_TTL_MS = 15 * 60_000;
 export const QUOTE_BG_PER_MIN = 8;
+/** 同じ回に、同じ向き（Premium だけ、または Discount だけ）の quote-checked がこの銘柄数以上あるとき、その行に「Reference may be lagging」を添える（表示だけ。判定は変えない） */
+export const LAG_MIN_TOKENS = 3;
 /** 取り直している間（または取り直しに失敗している間）、前回の確かめを「◯分前」つきで出し続ける最大の長さ。これを超えたら前回の結果は使わない */
 export const QUOTE_SHOW_MAX_MS = 60 * 60_000;
 

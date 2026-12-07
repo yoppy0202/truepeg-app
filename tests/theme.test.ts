@@ -185,7 +185,7 @@ describe("Within band の位置 = 50% + (差 ÷ 信頼幅) × 25%、4〜96% に�
 describe("日本語側のしきい値は params と同じ値（英語側と同じ式で出している）", () => {
   const ja2 = readFileSync("app/method/content-ja.tsx", "utf8");
   it("params の定数を import して使っている（数字を直書きしない）", () => {
-    for (const s of ["pctAbs(MIN_BAND_BPS)", "THRESHOLDS.liquidityOk", "THRESHOLDS.liquidityCaution", "EMPTY_RATIO", "THIN_RESERVE_USD", "LAST_TRADE_MAX_MIN", "MIN_TRADES_H1", "QUOTE_CHECK_USD", "QUOTE_CHECK_MAX_ROWS", "QUOTE_BG_PER_MIN", "REF_TOP_N", "REF_FRESH_MIN", "UNRELIABLE_GAP", "MIN_RESERVE_USD", "THRESHOLDS.ladderPct"]) {
+    for (const s of ["pctAbs(MIN_BAND_BPS)", "THRESHOLDS.liquidityOk", "THRESHOLDS.liquidityCaution", "EMPTY_RATIO", "THIN_RESERVE_USD", "LAST_TRADE_MAX_MIN", "MIN_TRADES_H1", "QUOTE_CHECK_USD", "LAG_MIN_TOKENS", "QUOTE_BG_PER_MIN", "REF_TOP_N", "REF_FRESH_MIN", "UNRELIABLE_GAP", "MIN_RESERVE_USD", "THRESHOLDS.ladderPct"]) {
       expect(ja2, s).toContain(s);
     }
   });
