@@ -12,7 +12,9 @@ import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type 
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { markLagging } from "./boardView";
 import { LAG_MIN_TOKENS } from "./params";
-import type { Board, BoardRow, UniverseEntry } from "./types";
+import { knownUnsupported, lastPoolQuote, poolQuoteFailedFinal, schedulePoolQuotes, type PoolQuoteOutcome, type PoolQuoteTarget } from "./poolQuote";
+import { decideByPoolQuote, routedInBand } from "./poolQuoteVerdict";
+import type { Board, BoardRow, PoolQuoteView, UniverseEntry } from "./types";
 
 const MINT_TTL = 5 * 60_000;
 
@@ -54,6 +56,7 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
   const outside = rows.filter((r) => r.verdict === "outside band" && r.reference && r.bandBps !== null && r.deviationBps !== null && r.poolPrice !== null && r.multiplier && infos.get(r.mint));
   outside.sort((a, b) => (b.reserveUsd ?? 0) - (a.reserveUsd ?? 0));
   const targets: CheckTarget[] = [];
+  const pqTargets: PoolQuoteTarget[] = [];
   outside.forEach((r) => {
     const poolDev = r.deviationBps as number;
     r.poolDeviationBps = poolDev;
@@ -67,6 +70,8 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
     if (!c || !c.fresh) {
       targets.push({ ticker: r.ticker, mint: r.mint, poolPrice: r.poolPrice as number, decimals: (infos.get(r.mint) as MintInfo).decimals, multiplier: r.multiplier as NonNullable<BoardRow["multiplier"]>, reserve: r.reserveUsd ?? 0 });
     }
+    // Pool quote（プールの状態から計算。Raydium CLMM だけ）。計算できた行は、この結果で判定する。まだ結果が無い行は pending（Checking quote…）
+    if (onchainStep(r, poolDev, c, infos, pqTargets, now)) return;
     if (!c) {
       if (failedFinal(r.ticker, now)) {
         r.quote = { state: "unconfirmed", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
@@ -88,6 +93,66 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
     }
   });
   scheduleChecks(targets, now);
+  schedulePoolQuotes(pqTargets, now);
+}
+
+const view = (o: PoolQuoteOutcome, ageSec: number, ref: number, withDepth: boolean): PoolQuoteView =>
+  o.ok
+    ? {
+        state: "ok",
+        sellPerShare: o.q.sellPerShare,
+        buyPerShare: o.q.buyPerShare,
+        midPerShare: o.q.midPerShare,
+        midDeviationBps: ref > 0 ? (o.q.midPerShare / ref - 1) * 1e4 : null,
+        feeRate: o.q.feeRate,
+        ticksCrossed: o.q.ticksCrossed,
+        accountsRead: o.q.accountsRead,
+        ageSec,
+        ...(withDepth && o.q.depth ? { depth: o.q.depth, within1pct: o.q.within1pct } : {}),
+      }
+    : { state: "unavailable", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null, kind: o.fail.kind, why: o.fail.why, ageSec };
+/** 外から使う（詳細・Check a trade の行にも同じ形で付ける） */
+export const poolQuoteView = view;
+
+/** Pool quote で判定する。決めた行・結果待ち（pending）の行は true（呼び出し側は経路の見積もりの表に進まない）。計算できない行は false（指示 22 の表に進む）。
+ *  経路の見積もり（c）は判定に使わず、r.quote に残して注記と詳細の表示だけに使う */
+function onchainStep(r: BoardRow, poolDev: number, c: ReturnType<typeof lastCheck>, infos: Map<string, MintInfo | null>, pqTargets: PoolQuoteTarget[], now: number): boolean {
+  const ref = (r.reference as NonNullable<BoardRow["reference"]>).price;
+  const unsupported = knownUnsupported(r.poolAddress, now);
+  const pl = lastPoolQuote(r.poolAddress, now);
+  if (!unsupported && (!pl || !pl.fresh)) {
+    pqTargets.push({ ticker: r.ticker, pool: r.poolAddress, mint: r.mint, poolPrice: r.poolPrice as number, decimals: (infos.get(r.mint) as MintInfo).decimals, multiplier: r.multiplier as NonNullable<BoardRow["multiplier"]>, reserve: r.reserveUsd ?? 0 });
+  }
+  if (unsupported) {
+    r.poolQuote = { state: "unavailable", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null, kind: unsupported.kind, why: unsupported.why };
+    return false;
+  }
+  if (!pl) {
+    if (poolQuoteFailedFinal(r.poolAddress, now)) {
+      r.poolQuote = { state: "unavailable", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null, kind: "failed", why: "could not be computed" };
+      return false;
+    }
+    r.poolQuote = { state: "pending", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
+    r.quote = { state: "pending", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
+    return true;
+  }
+  r.poolQuote = view(pl.out, pl.ageSec, ref, false);
+  if (!pl.out.ok) return false;
+  const d = decideByPoolQuote(poolDev, r.bandBps as number, ref, pl.out.q.sellPerShare, pl.out.q.buyPerShare);
+  if (!d) return false;
+  // 経路の見積もりは、注記と詳細の表示だけ（判定には使わない）
+  r.quote = c ? { ...decideByQuote(poolDev, r.bandBps as number, ref, c.sell, c.buy), ageSec: c.ageSec, source: c.source } : { state: "pending", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
+  r.onchain = true;
+  r.deviationBps = d.midDeviationBps;
+  if (d.state === "differ") {
+    r.verdict = "differ";
+  } else if (d.state === "inline") {
+    r.verdict = "in band";
+    r.onchainNote = "printed-away";
+  } else if (c && routedInBand(r.bandBps as number, ref, c.sell, c.buy)) {
+    r.onchainNote = "routed-closer";
+  }
+  return true;
 }
 
 export async function buildBoard(now = Date.now()): Promise<Board> {

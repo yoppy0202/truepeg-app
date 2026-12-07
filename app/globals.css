@@ -172,6 +172,9 @@ dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
 .wb .mid { position: absolute; left: 50%; top: 1px; height: 14px; width: 2px; margin-left: -1px; background: var(--fg); opacity: 0.55; }
 .wb .dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--fg); border: 2px solid var(--card); box-sizing: content-box; margin-top: -2px; }
 .wb .dot.hollow { background: transparent; border-color: var(--muted); }
+/* Pool quote（onchain）: 二重丸 */
+.wb .dot.ring { background: radial-gradient(circle, var(--fg) 0 2px, var(--card) 2.5px); border-color: var(--fg); }
+.badge.onchain { border-color: var(--fg); }
 .wb.na { border: 1px dashed var(--muted); border-radius: 8px; height: 12px; margin-top: 2px; }
 
 /* 大きな帯（Token detail）: 参照価格を中央、信頼幅を帯にして、見積もりの中央（塗りの点）とプール価格（破線の点）を置く */
@@ -184,6 +187,8 @@ dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
 .bigband .pt { position: absolute; top: 14px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; box-sizing: border-box; }
 .bigband .pt.quote { background: var(--fg); border: 2px solid var(--card); }
 .bigband .pt.pool { background: var(--card); border: 2px dashed var(--warn); }
+.bigband .pt.pq { top: 12px; width: 20px; height: 20px; margin-left: -10px; background: radial-gradient(circle, var(--fg) 0 3px, var(--card) 3.5px); border: 2px solid var(--fg); }
+.bigband .legend i.pq { background: radial-gradient(circle, var(--fg) 0 2px, var(--card) 2.5px); border: 2px solid var(--fg); }
 .bigband .legend { display: flex; gap: var(--s4); flex-wrap: wrap; color: var(--muted); font-size: var(--fs-xs); margin-top: var(--s3); }
 .bigband .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; box-sizing: border-box; }
 .bigband .legend i.q { background: var(--fg); }

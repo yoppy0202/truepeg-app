@@ -38,13 +38,14 @@ export function gapCells(r: BoardRow): { premium: string; without: string } {
 }
 
 /** 見積もりの確認中（Jupiter の $1,000 の見積もりを背景で取っている最中）。確認が終わるまで Premium / Discount とは言わない */
-export const isChecking = (r: BoardRow): boolean => r.quote?.state === "pending";
+export const isChecking = (r: BoardRow): boolean => r.quote?.state === "pending" && !r.onchain;
 
 /** 参照が遅れているかもしれない行に印を付ける（表示だけ。判定・%・幅は変えない）。
  *  同じ向き（Premium だけ、または Discount だけ）の quote-checked（confirmed）が minTokens 銘柄以上あるとき、その向きの行に refLagging を付ける。
  *  向きが混ざっていても、片方が minTokens 以上ならその向きだけ。戻り値は、印を付けた行の参照の古さの中央値（分）。印が無ければ null */
 export function markLagging(rows: BoardRow[], minTokens: number): { ageMin: number } | null {
-  const confirmed = rows.filter((r) => r.quote?.state === "confirmed" && r.reference);
+  // 経路の見積もりで確かめた行（quote-checked）と、Pool quote で確かめた行（onchain）の Premium / Discount を、同じ種類の証拠として数える
+  const confirmed = rows.filter((r) => (r.quote?.state === "confirmed" || (r.onchain && r.verdict === "outside band")) && r.reference);
   const up = confirmed.filter((r) => labelOf(r) === "Premium");
   const down = confirmed.filter((r) => labelOf(r) === "Discount");
   const flagged = [...(up.length >= minTokens ? up : []), ...(down.length >= minTokens ? down : [])];

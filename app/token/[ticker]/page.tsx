@@ -49,6 +49,65 @@ function Stat({ k, v, n, title, via }: { k: string; v: string; n: string; title?
   );
 }
 
+/** 2 枚目の証拠: Pool quote（プールの状態から計算）。未対応の DEX・計算できないときは、その理由を出す（値を作らない） */
+function PoolQuoteCard({ d, tt }: { d: TokenDetail; tt: TT }) {
+  const { t } = tt;
+  const pq = d.poolQuote;
+  const k = t("tok.card.pq");
+  if (!pq || pq.state === "pending") return <Stat k={k} v="—" n={t("tok.card.pq.pending")} />;
+  if (pq.state === "unavailable") {
+    const n = pq.kind === "unsupported-dex" ? t("tok.card.pq.unsupported") : pq.kind === "unsupported-token" ? t("tok.card.pq.token") : t("tok.card.pq.failed");
+    return <Stat k={k} v="—" n={n} />;
+  }
+  return (
+    <Stat
+      k={k}
+      v={usd(pq.midPerShare)}
+      n={t("tok.card.pq.n", { sell: usd(pq.sellPerShare), buy: usd(pq.buyPerShare), fee: pctAbs((pq.feeRate ?? 0) * 1e4), ticks: `${pq.ticksCrossed?.sell ?? 0}/${pq.ticksCrossed?.buy ?? 0}`, acc: pq.accountsRead ?? 0 })}
+      title={pq.midDeviationBps != null ? pct(pq.midDeviationBps) : undefined}
+    />
+  );
+}
+
+/** 「価格の近くの深さ」: いまの価格から ±1%・±5%・±10% 動かすのに要る額。ビットマップで確かめた範囲だけ（届かなければ more than） */
+function Depth({ d, tt }: { d: TokenDetail; tt: TT }) {
+  const { t } = tt;
+  const pq = d.poolQuote;
+  if (pq?.state !== "ok" || !pq.depth) return null;
+  const cell = (s: { usd: number; atLeast: boolean; ends: boolean }) => {
+    const v = usd(s.usd, 0);
+    return s.atLeast ? t("tok.depth.more", { v }) : s.ends ? t("tok.depth.ends", { v }) : v;
+  };
+  const w = pq.within1pct;
+  return (
+    <>
+      <h2>{t("tok.depth.title")}</h2>
+      {w && <p className="notes">{t(w.atLeast ? "tok.depth.lineMore" : "tok.depth.line", { x: d.mainReserve !== null ? usd(d.mainReserve, 0) : "—", y: usd(w.usd, 0) })}</p>}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t("tok.depth.col.move")}</th>
+              <th scope="col">{t("tok.depth.col.sell")}</th>
+              <th scope="col">{t("tok.depth.col.buy")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pq.depth.map((r) => (
+              <tr key={r.pct}>
+                <td>±{r.pct}%</td>
+                <td>{cell(r.sell)}</td>
+                <td>{cell(r.buy)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="notes">{t("tok.depth.note")}</p>
+    </>
+  );
+}
+
 /** 大きな帯: 参照価格を中央、信頼幅を帯にして、見積もりの中央（塗りの点）とプール価格（破線の点）を置く */
 function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
   const { t } = tt;
@@ -57,15 +116,19 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
   const quoteDev = d.executable?.midDeviationBps ?? null;
   const pp = bandPosition(poolDev, band);
   const qp = bandPosition(quoteDev, band);
-  if (band === null || (pp === null && qp === null)) return null;
+  const pqDev = d.poolQuote?.state === "ok" ? d.poolQuote.midDeviationBps : null;
+  const pqp = bandPosition(pqDev, band);
+  if (band === null || (pp === null && qp === null && pqp === null)) return null;
+  const onchainLine = d.onchain ? [t("tok.band.onchain"), d.onchainNote === "routed-closer" ? t("pq.note.routedCloser") : d.onchainNote === "printed-away" ? t("pq.note.printedAway") : null].filter(Boolean).join(" ") : null;
   const line =
-    d.quoteCheck?.state === "differ"
+    onchainLine ??
+    (d.quoteCheck?.state === "differ"
       ? t("q.differNote", { n: pctAbs(poolDev) })
       : d.quoteCheck?.state === "confirmed"
         ? t("tok.band.confirmed")
         : d.quoteCheck?.state === "unconfirmed"
           ? t("tok.band.unconfirmed")
-          : null;
+          : null);
   const aria = t("tok.band.aria", { q: quoteDev === null ? "—" : pct(quoteDev), p: poolDev === null ? "—" : pct(poolDev), b: pctAbs(band) });
   return (
     <div className="bigband">
@@ -76,9 +139,11 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
         <span className="mid" />
         {pp !== null && <span className="pt pool" style={{ left: `${pp}%` }} />}
         {qp !== null && <span className="pt quote" style={{ left: `${qp}%` }} />}
+        {pqp !== null && <span className="pt pq" style={{ left: `${pqp}%` }} />}
       </div>
       <div className="legend">
         <span><i className="z" />{t("tok.band.legendZ")}</span>
+        {pqp !== null && <span><i className="pq" />{t("tok.band.legendPQ")}</span>}
         <span><i className="q" />{t("tok.band.legendQ")}</span>
         <span><i className="p" />{t("tok.band.legendP")}</span>
       </div>
@@ -138,7 +203,8 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
       <div className="head-row">
         <h1 translate="no">{decodeURIComponent(ticker)}</h1>
         {d?.name && <span className="dim" translate="no">{d.name}</span>}
-        {label && <VerdictChip label={label} checked={d?.quoteCheck?.state === "confirmed"} />}
+        {label && <VerdictChip label={label} checked={d?.quoteCheck?.state === "confirmed" || !!d?.onchain} />}
+        {d?.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
         {d?.quoteCheck?.state === "unconfirmed" && <span className="badge" title={t("q.unconfirmed.tip")}>{t("q.unconfirmed")}</span>}
         <span className="spacer" />
         {d && <a className="btn" href={`/check?token=${encodeURIComponent(d.ticker)}&side=sell&amount=10000`}>{t("tok.check")}</a>}
@@ -174,19 +240,21 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
               <div className="cards-row">
                 <Stat k={t("tok.card.ref")} v={ref ? usd(ref.price) : "—"} n={t("tok.card.ref.n", { age: ageLabel(ref?.ageSec) })} />
                 <Stat
-                  k={t("tok.card.exec")}
-                  v={d.executable?.mid != null ? usd(d.executable.mid) : "—"}
-                  n={d.executable ? t("tok.card.exec.n", { sell: usd(d.executable.sell), buy: usd(d.executable.buy) }) : "—"}
-                  title={d.executable?.midDeviationBps != null ? pct(d.executable.midDeviationBps) : undefined}
-                  via={viaText(d.executable?.source) ? t("tok.via", { v: viaText(d.executable?.source) as string }) : undefined}
-                />
-                <Stat
-                  k={t("tok.card.pool")}
+                  k={t("tok.card.poolPrice")}
                   v={poolPriceShown !== null ? usd(poolPriceShown) : "—"}
                   n={t("tok.card.pool.n", { p: d.poolDeviationBps !== null ? pct(d.poolDeviationBps) : d.deviationBps !== null ? pct(d.deviationBps) : "—", t: tr(lastTradeLabel(d.mainLastTrade as never)) })}
                 />
+                <PoolQuoteCard d={d} tt={tt} />
+                <Stat
+                  k={t("tok.card.routed")}
+                  v={d.executable?.mid != null ? usd(d.executable.mid) : "—"}
+                  n={d.executable ? t("tok.card.routed.n", { sell: usd(d.executable.sell), buy: usd(d.executable.buy) }) : "—"}
+                  title={d.executable?.midDeviationBps != null ? pct(d.executable.midDeviationBps) : undefined}
+                  via={viaText(d.executable?.source) ? t("tok.via", { v: viaText(d.executable?.source) as string }) : undefined}
+                />
               </div>
               <BigBand d={d} tt={tt} />
+              <Depth d={d} tt={tt} />
               {d.judgement?.why && <p className="dim">{tr(d.judgement.why)}</p>}
               {d.listedRoute === false && <p className="dim">{t("tok.routeNote")}</p>}
               {d.poolsSameSide && <p className="dim">{t("tok.sameSide", { n: d.poolsSameSide.n, m: d.poolsSameSide.m })}</p>}
@@ -276,6 +344,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             </table>
           </div>
           <p className="notes">{t("tok.quoteNote")}</p>
+          <p className="notes">{t("pq.disclaimer")}</p>
         </>
       )}
     </main>

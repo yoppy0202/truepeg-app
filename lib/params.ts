@@ -16,6 +16,15 @@ export const MIN_TRADES_H1 = 5;
 
 /** 範囲外の行を、実際の見積もり（Jupiter）で確かめる: 見積もりの額（USD、Sell と Buy）、1 回の更新で確かめる最大の行数、結果のキャッシュ、背景の確認の 1 分あたりの上限 */
 export const QUOTE_CHECK_USD = 1_000;
+/** Pool quote（プールの状態から計算。Raydium CLMM だけ）: 一覧の結果のキャッシュ（10 分）、詳細・Check a trade を開いたときのキャッシュ（2 分）、前回の結果を経過時間つきで出し続ける最大（60 分）、失敗後の取り直しの待ち */
+export const POOL_QUOTE_TTL_MS = 10 * 60_000;
+export const POOL_QUOTE_DETAIL_TTL_MS = 2 * 60_000;
+export const POOL_QUOTE_SHOW_MAX_MS = 60 * 60_000;
+export const POOL_QUOTE_RETRY_MS = 60_000;
+/** 背景の計算の間隔（RPC に連続して当てない） */
+export const POOL_QUOTE_GAP_MS = 3_000;
+/** プールの設定・mint の確認結果のキャッシュ（手数料・mint の拡張は作られたら変わらない。DEX の判定も同じ期間） */
+export const POOL_STATIC_TTL_MS = 6 * 3600_000;
 /** 実際に試して見積もりが取れなかった行を、取り直すまでの待ち（1 回だけ。それでも取れなければ Not comparable） */
 export const QUOTE_RETRY_MS = 60_000;
 export const QUOTE_CHECK_TTL_MS = 15 * 60_000;

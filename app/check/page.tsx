@@ -307,12 +307,14 @@ export default function CheckPage() {
                 <div className="n">
                   {usdSigned(mine.quote.costUsd)} · {t("chk.col.ref")} {usd(base.referencePrice)}{" "}
                   <span className="verdict">
-                    <VerdictChip label={base.verdict} />
+                    <VerdictChip label={base.verdict} checked={base.onchain} />
+                    {base.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
                     {base.verdict === "Differ" ? (
-                      <span>{t("board.differ.pool", { p: pct(base.deviationBps) })} · {t("board.differ.quote", { q: pct(base.quoteDeviationBps) })} ({pctRange(base.bandBps)})</span>
+                      <span>{t("board.differ.pool", { p: pct(base.deviationBps) })} · {t(base.onchain ? "board.differ.pq" : "board.differ.quote", { q: pct(base.quoteDeviationBps) })} ({pctRange(base.bandBps)})</span>
                     ) : (
                       base.verdict !== "Not comparable" && <span>{pct(base.deviationBps)} ({pctRange(base.bandBps)})</span>
                     )}
+                    {base.onchainNote && <span className="dim"> {t(base.onchainNote === "routed-closer" ? "pq.note.routedCloser" : "pq.note.printedAway")}</span>}
                   </span>
                 </div>
               </div>

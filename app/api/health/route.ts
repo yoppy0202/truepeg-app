@@ -4,6 +4,7 @@ import { callsToday, dailyLimit } from "@/lib/coingecko";
 import { bucketId, clientIdentity } from "@/lib/guard";
 import { healthReport } from "@/lib/health";
 import { onchainCalls } from "@/lib/onchain";
+import { poolQuoteSummary } from "@/lib/poolQuote";
 import { rpcLastOkMs } from "@/lib/solana";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function GET(req: Request) {
       poolBalanceRpcCalls: onchainCalls(),
       deriv: snapshotStore().derivStatus(),
     }),
+    poolQuote: poolQuoteSummary(),
     client: { bucket: bucketId(id.ip), method: id.method },
   });
 }

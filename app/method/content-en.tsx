@@ -3,6 +3,8 @@ import { THRESHOLDS } from "@/lib/checks";
 import { pctAbs } from "@/lib/format";
 import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, LAG_MIN_TOKENS, QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD } from "@/lib/params";
 import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
+import { GLOBAL_LIMITS } from "@/lib/limits";
+import { POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS } from "@/lib/params";
 
 const k = (n: number) => `$${n.toLocaleString("en-US")}`;
 
@@ -72,6 +74,25 @@ export function MethodEn() {
     </div>
     <p>For Pool and quote differ the note reads: The onchain pool trades N% from the reference; a routed quote does not. A quote is not a guaranteed fill. The token page and Check a trade show how each quote was routed (via …). If it is outside the range in the same direction, the verdict stays Premium / Discount, marked quote-checked, and the % shown is the quote midpoint against the reference (the pool-price gap stays on the token page). If the quotes cannot be had, the row is Not comparable (quote unavailable: could not confirm the pool price) and no % is shown; it returns to a normal verdict once a quote is had. While a row is being re-checked, its last result keeps showing with its age (quote-checked 6 min ago, for up to 60 minutes). Rows outside the range wait in a queue and are checked one at a time (Sell and Buy), largest liquidity first, cached for {QUOTE_CHECK_TTL_MS / 60_000} minutes, at most {QUOTE_BG_PER_MIN} background quotes per minute (the rest continue in the next minute); a Check a trade request always goes first. A row whose turn has not come shows Checking quote…. Quote unavailable is shown only after a quote was actually tried and failed twice (the second try one minute after the first). Rows fill in after the first response.</p>
     <p><strong>Reference may be lagging.</strong> The futures reference is about 10 minutes old. When {LAG_MIN_TOKENS} or more tokens are quote-checked as Premium (or {LAG_MIN_TOKENS} or more as Discount) in the same refresh, TruePeg adds a small &quot;Reference may be lagging&quot; note beside those verdicts and one line above the table with the reference&apos;s age, because a market-wide move can look like a gap until the reference catches up. It is a note only: verdicts, percentages and ranges are not changed.</p>
+
+    <h2>Pool quote (computed from pool state)</h2>
+    <p>For Raydium CLMM pools, TruePeg also computes what a ${QUOTE_CHECK_USD.toLocaleString("en-US")} Sell and Buy would receive from the pool&apos;s own state, read onchain (read-only): the pool account, its fee tier (AmmConfig), the tick arrays around the current price, and the pool&apos;s tick-array bitmap and bitmap-extension account. The arithmetic is integer (BigInt) with the same formulas and rounding directions as the Raydium CLMM program, and the pool&apos;s fee is included. A tick array that is not found is never assumed to hold no liquidity: the bitmap says whether it is initialized, and when that cannot be established the Pool quote is unavailable and no value is made up. It is also unavailable for a token with a Token-2022 transfer fee, and for a swap that would cross a tick holding limit orders. It is a calculation from pool state, not a route and not a guaranteed fill. Stock tokens carry issuer controls (Token-2022 Pausable and TransferHook), so a quantity that passes in the calculation may not trade for real.</p>
+    <p>It is computed only for a row outside the confidence range that passes the trade and liquidity conditions, and only for Raydium CLMM pools (the Orca Whirlpool and Meteora DLMM pools show &quot;Pool quote unavailable for this DEX&quot;). Those rows wait in the same kind of queue as routed quotes, largest liquidity first, one at a time; the result is cached for {POOL_QUOTE_TTL_MS / 60_000} minutes and, while it is being refreshed, the last result keeps showing with its age. The token page and Check a trade compute it when opened (cached {POOL_QUOTE_DETAIL_TTL_MS / 60_000} minutes). Reading the chain is a separate budget from Jupiter: at most {GLOBAL_LIMITS.poolQuoteRpc.perMin} reads a minute and {GLOBAL_LIMITS.poolQuoteRpc.perDay.toLocaleString("en-US")} a day, a read being about 75–150 KB. The verdict table replaces the quote-check table above for these rows:</p>
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr><th scope="col">Pool price (last trade)</th><th scope="col">Pool quote midpoint</th><th scope="col">Verdict</th><th scope="col">% on the board</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Inside the range</td><td>(not computed)</td><td>In line</td><td>Gap at the pool price</td></tr>
+          <tr><td>Outside</td><td>Outside, same side</td><td>Premium / Discount (onchain)</td><td>Gap at the Pool quote. If a routed quote is inside the range: A routed quote is closer to the reference (not guaranteed).</td></tr>
+          <tr><td>Outside</td><td>Inside the range</td><td>In line (onchain)</td><td>Gap at the Pool quote. The last trade printed away from where the pool now quotes.</td></tr>
+          <tr><td>Outside</td><td>Outside, opposite side</td><td>Pool and quote differ</td><td>Both</td></tr>
+          <tr><td>Outside</td><td>Cannot be computed</td><td>The quote-check table above</td><td>As above</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A small &quot;onchain&quot; mark beside the verdict tells it apart from quote-checked. In the Within-band bar the pool price is a filled dot, the Pool quote a double circle and the routed quote a hollow dot. The token page shows three pieces of evidence (pool price, Pool quote, routed quote) and a small &quot;Depth near the price&quot; table: the amount that moves the pool price by 1%, 5% and 10% on the Sell and Buy side, counted only where the bitmap was checked (otherwise it says more than). Check a trade adds the amount within ±1% of the price to the liquidity check.</p>
 
     <h2>When futures prices are unavailable</h2>
     <p>If CoinGecko cannot return the futures prices for a few minutes, the Board, token pages and Check a trade still show pool prices, liquidity, multipliers and quotes. Every token is Not comparable (reference temporarily unavailable) until the next successful refresh; nothing is estimated. Retries are spaced out (1, 2, 5, then 15 minutes), and while they are, the last complete snapshot is shown with its time.</p>

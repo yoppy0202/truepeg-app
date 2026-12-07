@@ -13,6 +13,7 @@ import {
 } from "./checks";
 import { getFlow } from "./flow";
 import { quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeSell, type SizeQuote } from "./jupiter";
+import { getPoolQuote } from "./poolQuote";
 import type { BoardRow } from "./types";
 
 export type Side = "sell" | "buy";
@@ -39,6 +40,9 @@ export type CheckBase = {
   deviationBps: number | null;
   /** 判定が Differ のとき、見積もりの中央での差（bps）。それ以外は null */
   quoteDeviationBps: number | null;
+  /** 判定が Pool quote（プールの状態から計算）で決まった（チップの横に「onchain」と注記） */
+  onchain: boolean;
+  onchainNote?: "routed-closer" | "printed-away";
   /** 信頼区間の幅（内部単位 1/100 %）。参照が無ければ null */
   bandBps: number | null;
   referencePrice: number | null;
@@ -52,8 +56,23 @@ async function findRow(ticker: string): Promise<{ row: BoardRow; asOf: number; s
 }
 
 export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<CheckBase | null> {
-  const found = await findRow(ticker);
+  let found = await findRow(ticker);
   if (!found) return null;
+  // Pool quote: 開いたとき計算する（2 分キャッシュ。Raydium CLMM だけ）。±1% 以内の額を流動性の項目に足す。範囲外の行は、計算できたら一覧と同じ表で判定し直す
+  let within1pct: { usd: number; atLeast: boolean } | null = null;
+  const r0 = found.row;
+  if (r0.poolPrice && r0.multiplier && !r0.thinPool) {
+    try {
+      const info = (await mintInfos([r0.mint])).get(r0.mint);
+      if (info) {
+        const out = await getPoolQuote({ ticker: r0.ticker, pool: r0.poolAddress, mint: r0.mint, poolPrice: r0.poolPrice, decimals: info.decimals, multiplier: r0.multiplier, reserve: r0.reserveUsd ?? 0 }, { depth: true });
+        if (out.ok) within1pct = out.q.within1pct ?? null;
+        if (r0.poolQuote) found = (await findRow(ticker)) ?? found; // 範囲外の行: いま計算した結果を判定に入れ直す
+      }
+    } catch {
+      // 失敗しても、確認の他の項目は出す（±1% の額が付かないだけ）
+    }
+  }
   const { row } = found;
   let ratio: number | null = null;
   try {
@@ -63,7 +82,7 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
   }
   const checks = [
     marketCheck(nowMs),
-    liquidityCheck(row.reserveUsd, row.liquidityState),
+    liquidityCheck(row.reserveUsd, row.liquidityState, within1pct),
     freshnessCheck(row.poolLastTrade),
     multiplierCheck(row.multiplier, Math.floor(nowMs / 1000)),
     flowCheck(ratio),
@@ -77,8 +96,11 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
     checks,
     attention: attentionCount(checks),
     verdict: verdictLabel(row.verdict, row.deviationBps),
-    deviationBps: row.deviationBps,
-    quoteDeviationBps: row.verdict === "differ" ? (row.quote?.midDeviationBps ?? null) : null,
+    // Pool quote で決まった Differ は、プールの約定の差と Pool quote の差を並べる（deviationBps は Pool quote の差で持っている）
+    deviationBps: row.verdict === "differ" && row.onchain ? (row.poolDeviationBps ?? row.deviationBps) : row.deviationBps,
+    quoteDeviationBps: row.verdict === "differ" ? (row.onchain ? row.deviationBps : (row.quote?.midDeviationBps ?? null)) : null,
+    onchain: !!row.onchain,
+    onchainNote: row.onchainNote,
     bandBps: row.bandBps,
     referencePrice: row.reference?.price ?? null,
     pricePerShare: row.perShare,

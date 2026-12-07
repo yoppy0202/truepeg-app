@@ -52,6 +52,10 @@ function rowNote(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | null {
     if (r.why === "reference temporarily unavailable") return d(r.why);
     return r.thinPool ? t("board.lowLiq") : d(r.why);
   }
+  // Pool quote（onchain）で決まった行の注記。経路の見積もりのほうが参照に近い / 最後の約定はプールがいま示す値から離れていた
+  if (r.onchainNote === "routed-closer") return t("pq.note.routedCloser");
+  if (r.onchainNote === "printed-away") return t("pq.note.printedAway");
+  if (labelOf(r) === "Differ" && r.onchain && r.poolDeviationBps != null) return t("board.note.differPQ", { n: pctAbs(r.poolDeviationBps), q: pctAbs(r.deviationBps) });
   if (labelOf(r) === "Differ" && r.poolDeviationBps != null) return t("board.note.differ", { n: pctAbs(r.poolDeviationBps) });
   const m = r.multiplier?.effective;
   if (m && (m >= 1.05 || m <= 0.95) && r.reference && r.rawDeviationBps !== null) {
@@ -63,11 +67,12 @@ function rowNote(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | null {
 function VerdictCell({ r, tt }: { r: BoardRow; tt: T }) {
   const { t, d } = tt;
   const label = labelOf(r);
-  const checked = r.quote?.state === "confirmed";
+  const checked = r.quote?.state === "confirmed" && !r.onchain;
   const note = rowNote(r, tt);
   return (
     <span className="verdict" title={label === "Not comparable" ? d(r.why) : undefined}>
-      <VerdictChip label={label} checked={checked} checking={isChecking(r)} />
+      <VerdictChip label={label} checked={checked || !!r.onchain} checking={isChecking(r)} />
+      {r.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
       {r.refLagging && <span className="badge" title={t("lag.chip.tip")}>{t("lag.chip")}</span>}
       {checked && quoteAgeMin(r) === null && <span className="badge" title={t("q.checked.tip")}>{t("q.checked")}</span>}
       {checked && quoteAgeMin(r) !== null && <span className="badge" title={t("q.checked.tip")}>{quoteAgeMin(r) === 0 ? t("q.ageNow") : t("q.age", { n: quoteAgeMin(r) as number })}</span>}
@@ -80,6 +85,11 @@ function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
   const nc = labelOf(r) === "Not comparable";
   const a = bandAria(r.deviationBps, r.bandBps);
   const inside = labelOf(r) === "In line";
+  // onchain の行: 点を 3 つ（プール価格 = 塗り、Pool quote = 二重丸、経路の見積もり = 中抜き。取れていれば）
+  if (r.onchain && !nc) {
+    const routed = r.quote && (r.quote.state === "confirmed" || r.quote.state === "differ") ? r.quote.midDeviationBps : null;
+    return <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteDeviationBps={r.deviationBps} quoteDeviationBps={routed} bandBps={r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
+  }
   // Differ: 点を 2 つ（プール = 塗り、見積もり = 中抜き）
   const quoteDev = labelOf(r) === "Differ" ? (r.quote?.midDeviationBps ?? null) : null;
   return <WithinBand hollow={isChecking(r)} quoteDeviationBps={quoteDev} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
@@ -94,6 +104,14 @@ function PerShare({ r, t }: { r: BoardRow; t: T["t"] }) {
 function VsCell({ r, t }: { r: BoardRow; t: T["t"] }) {
   const { premium } = gapCells(r);
   if (labelOf(r) === "Not comparable") return <span className="dim">—</span>;
+  if (labelOf(r) === "Differ" && r.onchain) {
+    // プールの約定と Pool quote の両方を出す
+    return (
+      <span className="differ-pct">
+        <span>{t("board.differ.pool", { p: pct(r.poolDeviationBps ?? null) })}</span> <span>{t("board.differ.pq", { q: pct(r.deviationBps) })}</span>
+      </span>
+    );
+  }
   if (labelOf(r) === "Differ") {
     // プールと見積もりの両方を出す（どちらにも丸めない）
     return (
