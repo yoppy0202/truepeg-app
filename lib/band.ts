@@ -9,7 +9,8 @@ export type Changes = { m5: number | null; m15: number | null; m30: number | nul
 /** 最後の約定がどの区間にあるか。分からなければ null */
 export type TradeBucket = "5m" | "15m" | "30m" | "1h" | "over1h" | null;
 
-export type Verdict = "in band" | "outside band" | "not comparable";
+/** differ = プール価格は範囲外だが、見積もりの中央は範囲内（または逆向きに範囲外）: プールと見積もりが一致しない。どちらにも丸めず両方を出す */
+export type Verdict = "in band" | "outside band" | "not comparable" | "differ";
 
 /** 参照の古さ（秒）を覆う最短の区間の値動き。30 分を超えるとき・値が無いときは null（時間差の分は不明） */
 export function refTimeGapBps(refAgeSec: number, ch: Changes): number | null {
@@ -101,9 +102,10 @@ export function judge(i: JudgeInput): Judgement {
 }
 
 /** 画面の判定の言葉。Premium / Discount は誤差の範囲（confidence）の外側のときだけ */
-export type VerdictLabel = "In line" | "Premium" | "Discount" | "Not comparable";
+export type VerdictLabel = "In line" | "Premium" | "Discount" | "Differ" | "Not comparable";
 export function verdictLabel(v: Verdict, deviationBps: number | null): VerdictLabel {
   if (v === "in band") return "In line";
+  if (v === "differ") return "Differ";
   if (v === "outside band" && deviationBps !== null) return deviationBps > 0 ? "Premium" : "Discount";
   return "Not comparable";
 }

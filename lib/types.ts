@@ -42,7 +42,8 @@ export type UniverseEntry = {
 
 /** 範囲外の行を Jupiter の $1,000 の Sell・Buy の見積もり（1 株あたり、倍率を入れた値）で確かめた結果。pending = 背景で確認中 */
 export type QuoteCheck = {
-  state: "pending" | "in-line" | "confirmed" | "unconfirmed" | "disagree";
+  /** differ = プールは範囲外で、見積もりの中央は範囲内（または逆向きに範囲外）。Pool and quote differ */
+  state: "pending" | "differ" | "confirmed" | "unconfirmed";
   sellPerShare: number | null;
   buyPerShare: number | null;
   midPerShare: number | null;
@@ -50,7 +51,12 @@ export type QuoteCheck = {
   midDeviationBps: number | null;
   /** 確かめてからの経過（秒）。前回の結果を出しているときだけ。pending（前回の結果なし）は無し */
   ageSec?: number;
+  /** 見積もりの出どころ（Sell と Buy の合算）。取れていれば */
+  source?: QuoteSource;
 };
+
+/** Jupiter の応答の出どころ: router（metis など）、routePlan の各段の swapInfo.label、RFQ の maker の有無。値は応答のまま */
+export type QuoteSource = { routers: string[]; labels: string[]; maker: boolean };
 
 export type BoardRow = {
   ticker: string;
@@ -102,8 +108,6 @@ export type BoardRow = {
   quote?: QuoteCheck | null;
   /** プール価格での差（bps）。確認済み・In line（見積もり）のとき deviationBps は見積もりの中央での差に置き換わるので、元の値をここに残す */
   poolDeviationBps?: number | null;
-  /** 見積もりが In line なのにプール価格が離れている（Stale pool price） */
-  stalePoolPrice?: boolean;
   /** 同じ回に同じ向きの quote-checked が LAG_MIN_TOKENS 銘柄以上: 参照価格が遅れているだけかもしれない（表示だけ。判定は変えない） */
   refLagging?: boolean;
 };

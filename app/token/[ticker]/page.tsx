@@ -13,6 +13,7 @@ import { limitNotice } from "@/lib/limitNotice";
 import { MIN_BAND_BPS } from "@/lib/params";
 import { dexName, displayPoolName } from "@/lib/poolLinks";
 import { NO_ROUTE_TEXT } from "@/lib/quoteRow";
+import { viaText } from "@/lib/quoteSource";
 import { bandPosition } from "@/lib/withinBand";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
@@ -37,12 +38,13 @@ function Quote({ label, q, note, ref0, tt }: { label: string; q: SellQuote | nul
   );
 }
 
-function Stat({ k, v, n, title }: { k: string; v: string; n: string; title?: string }) {
+function Stat({ k, v, n, title, via }: { k: string; v: string; n: string; title?: string; via?: string }) {
   return (
     <div className="stat compact" title={title}>
       <div className="k">{k}</div>
       <div className="v">{v}</div>
       <div className="n">{n}</div>
+      {via && <div className="n" translate="no">{via}</div>}
     </div>
   );
 }
@@ -57,15 +59,13 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
   const qp = bandPosition(quoteDev, band);
   if (band === null || (pp === null && qp === null)) return null;
   const line =
-    d.quoteCheck?.state === "in-line"
-      ? t("q.inLineNote")
+    d.quoteCheck?.state === "differ"
+      ? t("q.differNote", { n: pctAbs(poolDev) })
       : d.quoteCheck?.state === "confirmed"
         ? t("tok.band.confirmed")
         : d.quoteCheck?.state === "unconfirmed"
           ? t("tok.band.unconfirmed")
-          : d.quoteCheck?.state === "disagree"
-            ? t("q.disagree")
-            : null;
+          : null;
   const aria = t("tok.band.aria", { q: quoteDev === null ? "—" : pct(quoteDev), p: poolDev === null ? "—" : pct(poolDev), b: pctAbs(band) });
   return (
     <div className="bigband">
@@ -138,8 +138,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
       <div className="head-row">
         <h1 translate="no">{decodeURIComponent(ticker)}</h1>
         {d?.name && <span className="dim" translate="no">{d.name}</span>}
-        {label && <VerdictChip label={label} checked={d?.quoteCheck?.state === "in-line" || d?.quoteCheck?.state === "confirmed"} />}
-        {d?.judgement && d.quoteCheck?.state === "in-line" && <span className="badge" title={t("q.inLineNote")}>{t("flag.stalePool")}</span>}
+        {label && <VerdictChip label={label} checked={d?.quoteCheck?.state === "confirmed"} />}
         {d?.quoteCheck?.state === "unconfirmed" && <span className="badge" title={t("q.unconfirmed.tip")}>{t("q.unconfirmed")}</span>}
         <span className="spacer" />
         {d && <a className="btn" href={`/check?token=${encodeURIComponent(d.ticker)}&side=sell&amount=10000`}>{t("tok.check")}</a>}
@@ -179,6 +178,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
                   v={d.executable?.mid != null ? usd(d.executable.mid) : "—"}
                   n={d.executable ? t("tok.card.exec.n", { sell: usd(d.executable.sell), buy: usd(d.executable.buy) }) : "—"}
                   title={d.executable?.midDeviationBps != null ? pct(d.executable.midDeviationBps) : undefined}
+                  via={viaText(d.executable?.source) ? t("tok.via", { v: viaText(d.executable?.source) as string }) : undefined}
                 />
                 <Stat
                   k={t("tok.card.pool")}
@@ -188,6 +188,8 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
               </div>
               <BigBand d={d} tt={tt} />
               {d.judgement?.why && <p className="dim">{tr(d.judgement.why)}</p>}
+              {d.listedRoute === false && <p className="dim">{t("tok.routeNote")}</p>}
+              {d.poolsSameSide && <p className="dim">{t("tok.sameSide", { n: d.poolsSameSide.n, m: d.poolsSameSide.m })}</p>}
             </>
           )}
 

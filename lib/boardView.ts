@@ -5,7 +5,7 @@ import type { BoardRow } from "./types";
 
 export const labelOf = (r: BoardRow): VerdictLabel => verdictLabel(r.verdict, r.deviationBps);
 
-/** 上の段（比較できる = In line / Premium / Discount）と、下の段（Not comparable）に分ける。並びは元のまま */
+/** 上の段（比較できる = In line / Premium / Discount / Differ）と、下の段（Not comparable）に分ける。並びは元のまま */
 export function splitRows(rows: BoardRow[]): { comparable: BoardRow[]; notComparable: BoardRow[] } {
   const comparable: BoardRow[] = [];
   const notComparable: BoardRow[] = [];
@@ -13,15 +13,16 @@ export function splitRows(rows: BoardRow[]): { comparable: BoardRow[]; notCompar
   return { comparable, notComparable };
 }
 
-export type Summary = { total: number; premium: number; discount: number; inLine: number; notComparable: number };
+export type Summary = { total: number; premium: number; discount: number; inLine: number; differ: number; notComparable: number };
 
 export function summarize(rows: BoardRow[]): Summary {
-  const s: Summary = { total: rows.length, premium: 0, discount: 0, inLine: 0, notComparable: 0 };
+  const s: Summary = { total: rows.length, premium: 0, discount: 0, inLine: 0, differ: 0, notComparable: 0 };
   for (const r of rows) {
     const l = labelOf(r);
     if (l === "Premium") s.premium++;
     else if (l === "Discount") s.discount++;
     else if (l === "In line") s.inLine++;
+    else if (l === "Differ") s.differ++;
     else s.notComparable++;
   }
   return s;
@@ -61,7 +62,7 @@ export type SummaryChecking = Summary & { checking: number };
 
 /** 要約とピルの件数。確認中の行は Premium / Discount / In line に数えず checking に数える（All の total には含む） */
 export function summarizeChecking(rows: BoardRow[]): SummaryChecking {
-  const s: SummaryChecking = { total: rows.length, premium: 0, discount: 0, inLine: 0, notComparable: 0, checking: 0 };
+  const s: SummaryChecking = { total: rows.length, premium: 0, discount: 0, inLine: 0, differ: 0, notComparable: 0, checking: 0 };
   for (const r of rows) {
     if (isChecking(r)) {
       s.checking++;
@@ -71,6 +72,7 @@ export function summarizeChecking(rows: BoardRow[]): SummaryChecking {
     if (l === "Premium") s.premium++;
     else if (l === "Discount") s.discount++;
     else if (l === "In line") s.inLine++;
+    else if (l === "Differ") s.differ++;
     else s.notComparable++;
   }
   return s;

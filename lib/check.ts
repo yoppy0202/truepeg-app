@@ -37,6 +37,8 @@ export type CheckBase = {
   /** 一覧と同じ判定（In line / Premium / Discount / Not comparable） */
   verdict: VerdictLabel;
   deviationBps: number | null;
+  /** 判定が Differ のとき、見積もりの中央での差（bps）。それ以外は null */
+  quoteDeviationBps: number | null;
   /** 信頼区間の幅（内部単位 1/100 %）。参照が無ければ null */
   bandBps: number | null;
   referencePrice: number | null;
@@ -76,6 +78,7 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
     attention: attentionCount(checks),
     verdict: verdictLabel(row.verdict, row.deviationBps),
     deviationBps: row.deviationBps,
+    quoteDeviationBps: row.verdict === "differ" ? (row.quote?.midDeviationBps ?? null) : null,
     bandBps: row.bandBps,
     referencePrice: row.reference?.price ?? null,
     pricePerShare: row.perShare,
@@ -97,9 +100,9 @@ export async function quoteSize(ticker: string, side: Side, usd: number): Promis
     const raw = sellAmountRaw(usd, row.poolPrice, info.decimals);
     const r = await quoteSellRaw(row.mint, raw);
     if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable", why: r.why };
-    return { ok: true, quote: summarizeSell(usd, raw, r.out, info.decimals, m, refPrice, row.perShare) };
+    return { ok: true, quote: { ...summarizeSell(usd, raw, r.out, info.decimals, m, refPrice, row.perShare), source: r.source } };
   }
   const r = await quoteBuyRaw(row.mint, Math.round(usd * 1e6));
   if (r.out === null) return { ok: false, reason: r.reason === "insufficient liquidity" ? "No route at this size" : "Quote unavailable", why: r.why };
-  return { ok: true, quote: summarizeBuy(usd, r.out, info.decimals, m, refPrice, row.perShare) };
+  return { ok: true, quote: { ...summarizeBuy(usd, r.out, info.decimals, m, refPrice, row.perShare), source: r.source } };
 }

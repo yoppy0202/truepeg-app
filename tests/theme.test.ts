@@ -120,7 +120,7 @@ describe("辞書: 英語と日本語のキーが一致する", () => {
     const want: [keyof typeof en, string][] = [
       ["nav.board", "一覧"], ["nav.flow", "フロー"], ["nav.check", "取引前の確認"], ["nav.glossary", "用語集"], ["nav.method", "仕組み"],
       ["v.inline", "範囲内"], ["v.premium", "割高"], ["v.discount", "割安"], ["v.na", "比較不可"],
-      ["q.checked", "見積もりで確認済み"], ["q.unconfirmed", "未確認"], ["flag.stale", "価格が古い"], ["flag.stalePool", "プール価格が古い"],
+      ["q.checked", "見積もりで確認済み"], ["q.unconfirmed", "未確認"], ["flag.stale", "価格が古い"], ["v.differ", "プールと見積もりが不一致"],
       ["flag.thin", "流動性が低い"], ["flag.empty", "プールが空"], ["flag.unreliable", "プール価格が不確か"],
       ["board.col.ref", "参照価格"], ["board.col.perShare", "1 株あたりの価格"], ["board.col.within", "信頼幅の中の位置"], ["board.col.liq", "流動性"],
       ["board.col.mult", "倍率"], ["board.col.last", "最後の約定"], ["chk.card.impact", "価格への影響"], ["chk.ladder", "金額別の見積もり"],
@@ -134,7 +134,6 @@ describe("辞書: 英語と日本語のキーが一致する", () => {
   it("サーバー由来の英文: 訳せるものは訳し、訳せないものは英語のまま", () => {
     expect(dynamic("ja", "Market hours")).toBe("市場の時間");
     expect(dynamic("ja", "Market closed · opens in 5h 38m")).toBe("休場中 · 開場まで 5h 38m");
-    expect(dynamic("ja", "pool price and quote disagree")).toBe("プール価格と見積もりが食い違っています");
     expect(dynamic("ja", "some sentence nobody translated")).toBe("some sentence nobody translated");
     expect(dynamic("en", "Market hours")).toBe("Market hours");
     expect(dynamic("ja", "The 40 newest pools were all created in the last 4 hours.")).toContain("40");

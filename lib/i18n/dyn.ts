@@ -49,7 +49,6 @@ export const EXACT: Record<string, string> = {
   "This token is not tracked on TruePeg.": "このトークンは TruePeg の対象ではありません。",
   "Quote unavailable": "見積もりを取得できません",
   "Getting a quote…": "見積もりを取得中…",
-  "pool price and quote disagree": "プール価格と見積もりが食い違っています",
   "quote unavailable: could not confirm the pool price": "見積もりを取得できず、プール価格を確認できませんでした",
   "within 5 min": "5 分以内",
   "within 15 min": "15 分以内",

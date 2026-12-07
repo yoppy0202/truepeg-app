@@ -9,6 +9,7 @@ import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/ch
 import { pct, pctRange, usd } from "@/lib/format";
 import { limitNotice } from "@/lib/limitNotice";
 import { rowFromResponse, rowText } from "@/lib/quoteRow";
+import { viaText } from "@/lib/quoteSource";
 import { SAMPLE_ADDRESS } from "@/lib/sample";
 import type { CheckBase } from "@/lib/check";
 import type { SizeQuote } from "@/lib/jupiter";
@@ -293,6 +294,7 @@ export default function CheckPage() {
                 <div className="k">{mine.quote.side === "sell" ? t("chk.receive") : t("chk.pay")}</div>
                 <div className="v">{usd(mine.quote.usdc)}</div>
                 <div className="n">{t("chk.card.perShare", { p: usd(mine.quote.pricePerShare) })}{mine.quote.side === "buy" && ` · ${t("chk.receive")} ${mine.quote.shares.toFixed(4)}`}</div>
+                {viaText(mine.quote.source) && <div className="n" translate="no">{t("tok.via", { v: viaText(mine.quote.source) as string })}</div>}
               </div>
               <div className="stat compact">
                 <div className="k"><Term t="Price impact" /></div>
@@ -306,7 +308,11 @@ export default function CheckPage() {
                   {usdSigned(mine.quote.costUsd)} · {t("chk.col.ref")} {usd(base.referencePrice)}{" "}
                   <span className="verdict">
                     <VerdictChip label={base.verdict} />
-                    {base.verdict !== "Not comparable" && <span>{pct(base.deviationBps)} ({pctRange(base.bandBps)})</span>}
+                    {base.verdict === "Differ" ? (
+                      <span>{t("board.differ.pool", { p: pct(base.deviationBps) })} · {t("board.differ.quote", { q: pct(base.quoteDeviationBps) })} ({pctRange(base.bandBps)})</span>
+                    ) : (
+                      base.verdict !== "Not comparable" && <span>{pct(base.deviationBps)} ({pctRange(base.bandBps)})</span>
+                    )}
                   </span>
                 </div>
               </div>
