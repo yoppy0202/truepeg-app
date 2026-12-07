@@ -1,7 +1,7 @@
 // 範囲外（outside band）の行を、実際に取引できる価格（Jupiter の $1,000 の Sell と Buy の見積もり）で確かめる。
 // プール価格（CoinGecko）は約定の少ないプールで古いことがある。見積もりの 1 株あたり（倍率を入れた値）の中央が参照価格の範囲の内側なら、
 // 「割安・割高」は実在しない。呼び出しは背景で行い、一覧の応答を待たせない（後から埋まる）。
-import { QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD } from "./params";
+import { QUOTE_BG_PER_MIN, QUOTE_CHECK_MAX_ROWS, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, QUOTE_SHOW_MAX_MS } from "./params";
 import { USDC_MINT, quoteBackground, sellAmountRaw, summarizeBuy, summarizeSell } from "./jupiter";
 import type { Multiplier, QuoteCheck } from "./types";
 
@@ -39,6 +39,15 @@ export const resetQuoteChecks = () => {
 export function cachedCheck(ticker: string, now = Date.now()): { sell: number | null; buy: number | null } | undefined {
   const c = st.cache.get(ticker);
   return c && now - c.at < QUOTE_CHECK_TTL_MS ? { sell: c.sell, buy: c.buy } : undefined;
+}
+
+/** 前回までの確かめ（QUOTE_SHOW_MAX_MS 以内）。15 分を超えていても返す（取り直している間は前回の結果を出し続ける）。キーは銘柄だけ（価格・時刻は入れない）。
+ *  fresh = 15 分以内（取り直し不要）、ageSec = 確かめてからの経過 */
+export function lastCheck(ticker: string, now = Date.now()): { sell: number | null; buy: number | null; ageSec: number; fresh: boolean } | undefined {
+  const c = st.cache.get(ticker);
+  if (!c) return undefined;
+  const age = Math.max(0, now - c.at);
+  return age < QUOTE_SHOW_MAX_MS ? { sell: c.sell, buy: c.buy, ageSec: Math.floor(age / 1000), fresh: age < QUOTE_CHECK_TTL_MS } : undefined;
 }
 
 export type CheckTarget = { ticker: string; mint: string; poolPrice: number; decimals: number; multiplier: Multiplier; reserve: number };

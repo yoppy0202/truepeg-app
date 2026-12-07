@@ -48,6 +48,8 @@ export type QuoteCheck = {
   midPerShare: number | null;
   /** 見積もりの中央と参照価格の差（bps）。取れなければ null */
   midDeviationBps: number | null;
+  /** 確かめてからの経過（秒）。前回の結果を出しているときだけ。pending（前回の結果なし）は無し */
+  ageSec?: number;
 };
 
 export type BoardRow = {

@@ -19,6 +19,8 @@ export const QUOTE_CHECK_USD = 1_000;
 export const QUOTE_CHECK_MAX_ROWS = 6;
 export const QUOTE_CHECK_TTL_MS = 15 * 60_000;
 export const QUOTE_BG_PER_MIN = 8;
+/** 取り直している間（または取り直しに失敗している間）、前回の確かめを「◯分前」つきで出し続ける最大の長さ。これを超えたら前回の結果は使わない */
+export const QUOTE_SHOW_MAX_MS = 60 * 60_000;
 
 /** 1 株あたりが参照価格とこれ以上（割合）離れると Unreliable pool price */
 export const UNRELIABLE_GAP = 0.2;

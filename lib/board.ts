@@ -4,8 +4,8 @@ import { redact } from "./limits";
 import { callsToday, dailyLimit } from "./coingecko";
 import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
-import { WHY_DISAGREE } from "./quoteNotes";
-import { QUOTE_CHECK_MAX_ROWS, cachedCheck, decideByQuote, scheduleChecks, type CheckTarget } from "./quoteCheck";
+import { WHY_DISAGREE, WHY_UNAVAILABLE } from "./quoteNotes";
+import { QUOTE_CHECK_MAX_ROWS, decideByQuote, lastCheck, scheduleChecks, type CheckTarget } from "./quoteCheck";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type TokenBalance } from "./onchain";
@@ -46,7 +46,8 @@ export function snapshotStore(): SnapshotStore {
 
 /** outside band の行（約定が少ない行は判定が出ないので、ここに来るのは約定が足りている行）を、見積もりで確かめる。
  *  流動性の大きい順に QUOTE_CHECK_MAX_ROWS 行まで。確かめた結果（キャッシュ）があれば判定に反映し、無ければ pending にして背景で取る（待たない）。
- *  上限を超えた行は unconfirmed（判定はそのまま） */
+ *  前回の確かめがあれば、15 分を超えて取り直している間もそれを（経過時間つきで）使う。
+ *  見積もりが取れなかった行（経路なし・上限を超えた行）は Not comparable（quote unavailable）。% は出さない */
 export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo | null>, now: number): void {
   const outside = rows.filter((r) => r.verdict === "outside band" && r.reference && r.bandBps !== null && r.deviationBps !== null && r.poolPrice !== null && r.multiplier && infos.get(r.mint));
   outside.sort((a, b) => (b.reserveUsd ?? 0) - (a.reserveUsd ?? 0));
@@ -54,19 +55,29 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
   outside.forEach((r, i) => {
     const poolDev = r.deviationBps as number;
     r.poolDeviationBps = poolDev;
+    const unconfirmed = () => {
+      r.verdict = "not comparable";
+      r.why = WHY_UNAVAILABLE;
+    };
     if (i >= QUOTE_CHECK_MAX_ROWS) {
       r.quote = { state: "unconfirmed", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
+      unconfirmed();
       return;
     }
-    const c = cachedCheck(r.ticker, now);
+    // 前回の確かめがあれば、取り直している間（15 分を超えても）それを出し続ける。無い行だけ pending（Checking quote…）
+    const c = lastCheck(r.ticker, now);
+    if (!c || !c.fresh) {
+      targets.push({ ticker: r.ticker, mint: r.mint, poolPrice: r.poolPrice as number, decimals: (infos.get(r.mint) as MintInfo).decimals, multiplier: r.multiplier as NonNullable<BoardRow["multiplier"]>, reserve: r.reserveUsd ?? 0 });
+    }
     if (!c) {
       r.quote = { state: "pending", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
-      targets.push({ ticker: r.ticker, mint: r.mint, poolPrice: r.poolPrice as number, decimals: (infos.get(r.mint) as MintInfo).decimals, multiplier: r.multiplier as NonNullable<BoardRow["multiplier"]>, reserve: r.reserveUsd ?? 0 });
       return;
     }
     const q = decideByQuote(poolDev, r.bandBps as number, (r.reference as NonNullable<BoardRow["reference"]>).price, c.sell, c.buy);
-    r.quote = q;
-    if (q.state === "in-line") {
+    r.quote = q.state === "unconfirmed" ? q : { ...q, ageSec: c.ageSec };
+    if (q.state === "unconfirmed") {
+      unconfirmed();
+    } else if (q.state === "in-line") {
       r.verdict = "in band";
       r.deviationBps = q.midDeviationBps;
       r.stalePoolPrice = true;
