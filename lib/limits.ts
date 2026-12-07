@@ -13,6 +13,9 @@ const WINDOW_MS = 60_000;
 export const GLOBAL_LIMITS = {
   jupiter: { perMin: 20, perDay: 4_000 },
   addressRpc: { perMin: 30, perDay: 3_000 },
+  // Pool quote（プールの状態から計算）の RPC（getMultipleAccounts の 1 回 = 1 件）。Jupiter・アドレス照会とは別枠。
+  // 1 日 1,500 回 = 範囲外の行 10 行を 10 分ごとに取り直して約 1,440 回（1 行 1 回）に、詳細・Check a trade を開いた分を足した目安。1 分 20 回 = 1 行 2 回として 10 行/分
+  poolQuoteRpc: { perMin: 20, perDay: 1_500 },
 } as const;
 export type GlobalName = keyof typeof GLOBAL_LIMITS;
 

@@ -4,6 +4,7 @@ import { decideByQuote } from "@/lib/quoteCheck";
 import { gapCells, labelOf, quoteAgeMin, summarizeChecking } from "@/lib/boardView";
 import { verdictLabel } from "@/lib/band";
 import { LAG_MIN_TOKENS } from "@/lib/params";
+import { resetPoolQuotes, seedPoolQuote } from "@/lib/poolQuote";
 
 describe("見積もりでの確かめ（decideByQuote）: 3 通り + 取れないとき", () => {
   const REF = 283.85;
@@ -59,6 +60,13 @@ describe("A: 約定が少ないプールは判定を出さない（理由の文�
     expect(judge(base).verdict).toBe("outside band");
   });
 });
+
+// 指示 22 の表（経路の見積もりだけで判定）を確かめる describe では、Pool quote が「計算できない」状態にする（行に poolAddress が無いので、キーは undefined）。
+// Pool quote で判定する行は tests/poolQuoteVerdict.test.ts
+const noPoolQuote = () => {
+  resetPoolQuotes();
+  seedPoolQuote(undefined as unknown as string, { ok: false, fail: { kind: "unsupported-dex", why: "not a Raydium CLMM pool" } });
+};
 
 // ---- scheduleChecks / applyQuoteChecks（Jupiter を差し替えて） ----
 type R = { out: number | null; reason: "insufficient liquidity" | "unavailable" | null };
@@ -201,6 +209,7 @@ describe("applyQuoteChecks: 行の判定と % の出どころ", () => {
 
   beforeEach(async () => {
     (await import("@/lib/quoteCheck")).resetQuoteChecks();
+    noPoolQuote();
   });
 
   it("キャッシュが無い行は pending（判定はそのまま）。範囲内の行には触らない", async () => {
@@ -298,6 +307,7 @@ describe("前回の確かめを出し続ける（stale-while-revalidate）", () 
 
   beforeEach(async () => {
     (await import("@/lib/quoteCheck")).resetQuoteChecks();
+    noPoolQuote();
     jup.calls = 0;
   });
 

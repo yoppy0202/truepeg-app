@@ -4,14 +4,16 @@ import { judge, type Judgement } from "./band";
 import { perShare, qualityFlags } from "./fairvalue";
 import { mergeSources, quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeQuote, type QuoteResult, type SellQuote } from "./jupiter";
 import { routesThrough, sameSideCount } from "./quoteSource";
-import { mintInfos, snapshotStore } from "./board";
+import { mintInfos, poolQuoteView, snapshotStore } from "./board";
+import { getPoolQuote, type PoolQuoteOutcome } from "./poolQuote";
+import { decideByPoolQuote, routedInBand } from "./poolQuoteVerdict";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { parsePool } from "./snapshot";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type LiquidityState, type TokenBalance } from "./onchain";
 import { QUOTE_CHECK_USD } from "./params";
 import { decideByQuote } from "./quoteCheck";
 import { WHY_UNAVAILABLE } from "./quoteNotes";
-import type { Multiplier, QuoteCheck, QuoteSource, Reference } from "./types";
+import type { Multiplier, PoolQuoteView, QuoteCheck, QuoteSource, Reference } from "./types";
 
 export type PoolRow = {
   address: string;
@@ -62,6 +64,11 @@ export type TokenDetail = {
   poolsSameSide: { n: number; m: number } | null;
   /** outside band のとき、見積もりでの確認の結果 */
   quoteCheck: QuoteCheck | null;
+  /** Pool quote（プールの状態から計算。Raydium CLMM だけ）。開いたとき計算する */
+  poolQuote: PoolQuoteView | null;
+  /** 判定が Pool quote で決まった（チップに「onchain」） */
+  onchain: boolean;
+  onchainNote?: "routed-closer" | "printed-away";
   multiplier: Multiplier | null;
   /** 売り見積もり。取れなければ null（「見積もり不可」） */
   quotes: { sell1k: SellQuote | null; sell10k: SellQuote | null; notes: { sell1k: string | null; sell10k: string | null } };
@@ -182,6 +189,30 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     else if (quoteCheck.state === "unconfirmed") shown = { ...judgement, verdict: "not comparable", why: WHY_UNAVAILABLE };
   }
   const mainRow = rows.find((r) => r.address === entry.poolAddress);
+
+  // Pool quote（プールの状態から計算。Raydium CLMM だけ）: 開いたとき計算する（2 分キャッシュ）。CoinGecko の DEX が Raydium CLMM 以外と分かっていれば RPC は使わない
+  let poolQuote: PoolQuoteView | null = null;
+  let onchain = false;
+  let onchainNote: TokenDetail["onchainNote"];
+  if (info && m && main?.price) {
+    if (mainRow?.dex && mainRow.dex !== "raydium-clmm") {
+      poolQuote = { state: "unavailable", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null, kind: "unsupported-dex", why: "not a Raydium CLMM pool" };
+    } else {
+      const out = await getPoolQuote({ ticker: entry.ticker, pool: entry.poolAddress, mint: entry.mint, poolPrice: main.price, decimals: info.decimals, multiplier: m, reserve: main.reserve ?? 0 }, { depth: true }).catch((): PoolQuoteOutcome => ({ ok: false, fail: { kind: "failed", why: "unavailable" } }));
+      poolQuote = poolQuoteView(out, 0, ref?.price ?? 0, true);
+    }
+    // 範囲外のとき、Pool quote で判定する（一覧と同じ表）。経路の見積もり（quoteCheck）は注記と表示だけに使う
+    if (judgement?.verdict === "outside band" && dev !== null && ref && judgement.bandBps !== null && poolQuote.state === "ok") {
+      const d = decideByPoolQuote(dev, judgement.bandBps, ref.price, poolQuote.sellPerShare as number, poolQuote.buyPerShare as number);
+      if (d) {
+        onchain = true;
+        shownDev = d.midDeviationBps;
+        shown = d.state === "differ" ? { ...judgement, verdict: "differ" } : d.state === "inline" ? { ...judgement, verdict: "in band", why: null } : judgement;
+        if (d.state === "inline") onchainNote = "printed-away";
+        else if (d.state === "confirmed" && routedInBand(judgement.bandBps, ref.price, executable?.sell ?? null, executable?.buy ?? null)) onchainNote = "routed-closer";
+      }
+    }
+  }
   const listedRoute = executable ? routesThrough(mainRow?.dex ?? null, executable.source) : null;
   const poolsSameSide = ref && judgement?.bandBps != null && dev !== null && shown?.verdict === "differ" ? sameSideCount(rows, ref.price, judgement.bandBps, dev) : null;
 
@@ -200,6 +231,9 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     poolDeviationBps: dev,
     executable,
     quoteCheck,
+    poolQuote,
+    onchain,
+    onchainNote,
     listedRoute,
     poolsSameSide,
     mainLastTrade: main?.lastTrade ?? null,

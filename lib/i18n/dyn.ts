@@ -67,7 +67,8 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
     .replace(" (verified onchain)", "（オンチェーンで確認済み）")
     .replace(" (onchain; the displayed figure is much higher)", "（オンチェーン。表示額はこれよりかなり大きい）")
     .replace(" (displayed value; not verified onchain)", "（表示値。オンチェーンでは未確認）")
-    .replace(" (displayed value; verifying onchain)", "（表示値。オンチェーンで確認中）")}`],
+    .replace(" (displayed value; verifying onchain)", "（表示値。オンチェーンで確認中）")
+    .replace(/ · (about|more than) (\S+) within ±1%$/, (_s, k: string, v: string) => ` · 価格の ±1% 以内に${k === "about" ? "約" : ""} ${v}${k === "about" ? "" : "超"}`)}`],
   [/^New multiplier (\S+) activates in (.+)$/, (m) => `新しい倍率 ${m[1]} は ${m[2]} 後に有効になります`],
   [/^New multiplier activated (.+) ago$/, (m) => `新しい倍率は ${m[1]} 前に有効になりました`],
   [/^(\S+) activates in (.+?)( \(not within 24 hours\))?$/, (m) => `${m[1]} は ${m[2]} 後に有効${m[3] ? "（24 時間以内ではありません）" : ""}`],

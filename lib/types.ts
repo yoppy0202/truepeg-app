@@ -55,6 +55,32 @@ export type QuoteCheck = {
   source?: QuoteSource;
 };
 
+/** 「いまの価格から ±x% 動かすのに要る額」の片側。usd = 手数料込みの入力（USD）。atLeast = 読んだ範囲では届かなかった（more than）、ends = その方向の流動性が尽きた */
+export type DepthSide = { usd: number; atLeast: boolean; ends: boolean };
+export type DepthRow = { pct: 1 | 5 | 10; sell: DepthSide; buy: DepthSide };
+
+/** Pool quote（プールの状態から計算した $1,000 の Sell・Buy。Raydium CLMM だけ）。pending = 計算待ち・計算中。unavailable = 計算できない（理由つき。値は作らない） */
+export type PoolQuoteView = {
+  state: "pending" | "ok" | "unavailable";
+  sellPerShare: number | null;
+  buyPerShare: number | null;
+  midPerShare: number | null;
+  /** 中央と参照価格の差（bps）。参照が無い・計算できないとき null */
+  midDeviationBps: number | null;
+  /** unavailable の理由。unsupported-dex = Raydium CLMM 以外 */
+  kind?: "unsupported-dex" | "unsupported-token" | "failed";
+  why?: string;
+  /** 使った手数料率（分数。0.0025 = 0.25%） */
+  feeRate?: number;
+  ticksCrossed?: { sell: number; buy: number };
+  accountsRead?: number;
+  /** 計算してからの経過（秒） */
+  ageSec?: number;
+  depth?: DepthRow[];
+  /** ±1% 以内の額（Sell 側と Buy 側の小さいほう）。atLeast = 読んだ範囲では届かなかった（more than） */
+  within1pct?: { usd: number; atLeast: boolean };
+};
+
 /** Jupiter の応答の出どころ: router（metis など）、routePlan の各段の swapInfo.label、RFQ の maker の有無。値は応答のまま */
 export type QuoteSource = { routers: string[]; labels: string[]; maker: boolean };
 
@@ -110,6 +136,12 @@ export type BoardRow = {
   poolDeviationBps?: number | null;
   /** 同じ回に同じ向きの quote-checked が LAG_MIN_TOKENS 銘柄以上: 参照価格が遅れているだけかもしれない（表示だけ。判定は変えない） */
   refLagging?: boolean;
+  /** Pool quote（Raydium CLMM の行だけ）。範囲外の行で計算する */
+  poolQuote?: PoolQuoteView | null;
+  /** 判定が Pool quote（onchain）で決まった行。チップに「onchain」の印 */
+  onchain?: boolean;
+  /** onchain の行の注記: routed-closer = 経路の見積もりのほうが参照に近い（確約ではない）/ printed-away = 最後の約定は、プールがいま示す値から離れていた */
+  onchainNote?: "routed-closer" | "printed-away";
 };
 
 export type Board = {

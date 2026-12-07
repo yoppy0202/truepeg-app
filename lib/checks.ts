@@ -12,6 +12,9 @@ export { THRESHOLDS };
 
 const usdK = (x: number) => (x >= 1e6 ? `$${(x / 1e6).toFixed(2)}M` : `$${Math.round(x).toLocaleString("en-US")}`);
 
+/** 深さの額の短い表記: $17k・$1.2M（桁をそろえて読み取りやすく。近似であることを about で添える） */
+export const usdShort = (x: number) => (x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` : x >= 1e3 ? `$${Math.round(x / 1e3)}k` : `$${Math.round(x)}`);
+
 export function marketCheck(nowMs: number): CheckItem {
   const mi = marketInfo(nowMs);
   if (mi.label === "Market open") return { key: "market", name: "Market hours", level: "OK", reason: "Market open" };
@@ -26,11 +29,13 @@ export function marketCheck(nowMs: number): CheckItem {
 }
 
 /** 採用プールの流動性（USD）。境界: 500,000 以上 OK、50,000 以上 Caution、未満 Warning */
-export function liquidityCheck(liquidityUsd: number | null, state: "onchain" | "empty" | "unverified" | "verifying" | null = null): CheckItem {
+export function liquidityCheck(liquidityUsd: number | null, state: "onchain" | "empty" | "unverified" | "verifying" | null = null, within1pct: { usd: number; atLeast: boolean } | null = null): CheckItem {
   const name = "Liquidity (main pool)";
   if (liquidityUsd === null) return { key: "liquidity", name, level: "Warning", reason: "Liquidity unavailable" };
   const l: Level = liquidityUsd >= THRESHOLDS.liquidityOk ? "OK" : liquidityUsd >= THRESHOLDS.liquidityCaution ? "Caution" : "Warning";
-  return { key: "liquidity", name, level: l, reason: `${usdK(liquidityUsd)} in the main pool${state === "onchain" ? " (verified onchain)" : state === "empty" ? " (onchain; the displayed figure is much higher)" : state === "unverified" ? " (displayed value; not verified onchain)" : state === "verifying" ? " (displayed value; verifying onchain)" : ""}` };
+  // Pool quote で計算できたときだけ、価格の ±1% 以内の額を足す（Sell 側と Buy 側の小さいほう。読んだ範囲で届かなければ more than）
+  const near = within1pct ? ` · ${within1pct.atLeast ? "more than" : "about"} ${usdShort(within1pct.usd)} within ±1%` : "";
+  return { key: "liquidity", name, level: l, reason: `${usdK(liquidityUsd)} in the main pool${state === "onchain" ? " (verified onchain)" : state === "empty" ? " (onchain; the displayed figure is much higher)" : state === "unverified" ? " (displayed value; not verified onchain)" : state === "verifying" ? " (displayed value; verifying onchain)" : ""}${near}` };
 }
 
 /** 最後の約定。5 分以内 OK、1 時間以内 Caution、1 時間超 Warning */
