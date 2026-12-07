@@ -7,7 +7,7 @@ import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { TokenCell } from "@/app/tokenCell";
 import { WithinBand, bandAria } from "@/app/withinBand";
-import { gapCells, isChecking, labelOf, liquidityProgress, summarizeChecking } from "@/lib/boardView";
+import { gapCells, isChecking, labelOf, liquidityProgress, quoteAgeMin, summarizeChecking } from "@/lib/boardView";
 import { limitNotice } from "@/lib/limitNotice";
 import { durationLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
 import { MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N } from "@/lib/params";
@@ -66,10 +66,10 @@ function VerdictCell({ r, tt }: { r: BoardRow; tt: T }) {
   const checked = r.quote?.state === "confirmed" || r.quote?.state === "in-line";
   const note = rowNote(r, tt);
   return (
-    <span className={r.quote?.state === "unconfirmed" ? "verdict weak" : "verdict"} title={label === "Not comparable" ? d(r.why) : undefined}>
+    <span className="verdict" title={label === "Not comparable" ? d(r.why) : undefined}>
       <VerdictChip label={label} checked={checked} checking={isChecking(r)} />
-      {checked && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{t("q.checked")}</span>}
-      {r.quote?.state === "unconfirmed" && <span className="badge" title={t("q.unconfirmed.tip")}>{t("q.unconfirmed")}</span>}
+      {checked && quoteAgeMin(r) === null && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{t("q.checked")}</span>}
+      {checked && quoteAgeMin(r) !== null && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{quoteAgeMin(r) === 0 ? t("q.ageNow") : t("q.age", { n: quoteAgeMin(r) as number })}</span>}
       {note && <span className="rownote">{note}</span>}
     </span>
   );

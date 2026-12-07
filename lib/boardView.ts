@@ -39,6 +39,9 @@ export function gapCells(r: BoardRow): { premium: string; without: string } {
 /** 見積もりの確認中（Jupiter の $1,000 の見積もりを背景で取っている最中）。確認が終わるまで Premium / Discount とは言わない */
 export const isChecking = (r: BoardRow): boolean => r.quote?.state === "pending";
 
+/** 前回の確かめからの経過（分、切り捨て）。経過を出さない行（確かめていない・確認中）は null */
+export const quoteAgeMin = (r: BoardRow): number | null => (r.quote?.ageSec === undefined ? null : Math.floor(r.quote.ageSec / 60));
+
 export type SummaryChecking = Summary & { checking: number };
 
 /** 要約とピルの件数。確認中の行は Premium / Discount / In line に数えず checking に数える（All の total には含む） */

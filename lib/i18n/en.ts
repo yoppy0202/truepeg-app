@@ -41,6 +41,8 @@ export const en = {
   "q.checking.tip": "Checking this verdict against a $1,000 Jupiter quote. It fills in shortly.",
   "q.checked": "quote-checked",
   "q.checked.tip": "Confirmed by a $1,000 Jupiter quote (Sell and Buy), not only the pool price. The % is the quote midpoint against the reference.",
+  "q.age": "quote-checked {n} min ago",
+  "q.ageNow": "quote-checked just now",
   "q.unconfirmed": "unconfirmed",
   "q.unconfirmed.tip": "A $1,000 Jupiter quote could not confirm this verdict (no route or busy).",
   "q.inLineNote": "Pool price differs, but a $1,000 quote is in line with the reference.",

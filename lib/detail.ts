@@ -9,7 +9,7 @@ import { parsePool } from "./snapshot";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type LiquidityState, type TokenBalance } from "./onchain";
 import { QUOTE_CHECK_USD } from "./params";
 import { decideByQuote } from "./quoteCheck";
-import { WHY_DISAGREE } from "./quoteNotes";
+import { WHY_DISAGREE, WHY_UNAVAILABLE } from "./quoteNotes";
 import type { Multiplier, QuoteCheck, Reference } from "./types";
 
 export type PoolRow = {
@@ -175,6 +175,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
       shownDev = quoteCheck.midDeviationBps;
     } else if (quoteCheck.state === "confirmed") shownDev = quoteCheck.midDeviationBps;
     else if (quoteCheck.state === "disagree") shown = { ...judgement, verdict: "not comparable", why: WHY_DISAGREE };
+    else if (quoteCheck.state === "unconfirmed") shown = { ...judgement, verdict: "not comparable", why: WHY_UNAVAILABLE };
   }
 
   return {
