@@ -19,26 +19,27 @@ describe("判定の表の 6 行（指示 22）", () => {
   it("1: プールが範囲内 → In line（見積もりは取らない）", () => {
     expect(verdictLabel("in band", 5)).toBe("In line");
   });
-  it("2: プール範囲外・見積もりが同じ向きに範囲外 → confirmed（Premium / Discount）", () => {
-    const q = decideByQuote(-200, BAND, REF, 97.4, 97.6);
+  it("2: 経路の Buy が参照 ×（1 − 幅）より安い → confirmed（Discount）、Sell が参照 ×（1 + 幅）より高い → confirmed（Premium）（指示 26）", () => {
+    const q = decideByQuote(BAND, REF, 97.4, 97.6);
     expect(q.state).toBe("confirmed");
-    expect(verdictLabel("outside band", q.midDeviationBps)).toBe("Discount");
+    expect(verdictLabel("outside band", q.decidingBps as number)).toBe("Discount");
+    const up = decideByQuote(BAND, REF, 104.9, 105.1);
+    expect(up.state).toBe("confirmed");
+    expect(verdictLabel("outside band", up.decidingBps as number)).toBe("Premium");
   });
-  it("3: プール範囲外・見積もりの中央が範囲内 → differ", () => {
-    expect(decideByQuote(-200, BAND, REF, 99.9, 100.1).state).toBe("differ");
-  });
-  it("4: プール範囲外・見積もりが逆向きに範囲外 → differ", () => {
-    expect(decideByQuote(-200, BAND, REF, 104.9, 105.1).state).toBe("differ");
+  it("3: どちらでもない（参照が Sell と Buy の間・範囲内）→ differ", () => {
+    expect(decideByQuote(BAND, REF, 99.9, 100.1).state).toBe("differ");
+    expect(decideByQuote(BAND, REF, 98, 102).state).toBe("differ");
   });
   it("5: 見積もりが取れない → unconfirmed（Not comparable）", () => {
-    expect(decideByQuote(-200, BAND, REF, null, null).state).toBe("unconfirmed");
+    expect(decideByQuote(BAND, REF, null, null).state).toBe("unconfirmed");
   });
   it("6: 順番待ち → pending（board.ts。quoteCheck.test.ts で確認）", () => {
     expect(verdictLabel("not comparable", null)).toBe("Not comparable");
   });
   it("12/5 13:02 の GOOGLx: プール 256.05・参照 279.07・見積もりの中央 278.22 → Pool and quote differ", () => {
     const poolDev = (256.05 / 279.07 - 1) * 1e4;
-    const q = decideByQuote(poolDev, 60, 279.07, 278.1, 278.34);
+    const q = decideByQuote(60, 279.07, 278.1, 278.34);
     expect(q.state).toBe("differ");
     expect(verdictLabel("differ", poolDev)).toBe("Differ");
   });
@@ -68,13 +69,25 @@ describe("見積もりの出どころ", () => {
     expect(viaText({ routers: ["metis"], labels: [], maker: false })).toBe("metis");
     expect(viaText(undefined)).toBeNull();
   });
-  it("一覧のプールと同じ DEX が経路にあるか。言えないときは null", () => {
-    const s = { routers: ["metis"], labels: ["Riptide", "GoonFi V2"], maker: false };
-    expect(routesThrough("raydium-clmm", s)).toBe(false);
-    expect(routesThrough("orca", { ...s, labels: ["Whirlpool"] })).toBe(true);
-    expect(routesThrough("raydium-clmm", { ...s, labels: ["Raydium CLMM"] })).toBe(true);
-    expect(routesThrough(null, s)).toBeNull();
-    expect(routesThrough("orca", undefined)).toBeNull();
+  it("一覧のプールと同じ DEX が経路にあるか（指示 26: ラベルと dex id の対応表）。対応が分からないラベルがあるときは null（言えない）", () => {
+    const src = (...labels: string[]) => ({ routers: ["metis"], labels, maker: false });
+    // 写真 372 の HOODx: 経路は Manifest・Whirlpool・ZeroFi、一覧に Orca のプールがある → 通る（以前の「通りません」は誤り）
+    expect(routesThrough(["raydium-clmm", "byreal", "orca", "meteora", "hadron"], src("Manifest", "Whirlpool", "ZeroFi"))).toBe(true);
+    // 経路のラベルがすべて対応表にあり、一覧に同じ DEX が無い → false
+    expect(routesThrough(["raydium-clmm", "byreal"], src("Whirlpool", "ZeroFi"))).toBe(false);
+    // 対応が分からないラベル（Riptide）が 1 つでもあれば言わない
+    expect(routesThrough(["raydium-clmm"], src("Riptide", "GoonFi V2"))).toBeNull();
+    expect(routesThrough(["raydium-clmm"], src("Whirlpool", "Riptide"))).toBeNull();
+    // 分からないラベルがあっても、一覧のプールと一致するものがあれば true
+    expect(routesThrough(["raydium-clmm"], src("Raydium CLMM", "Riptide"))).toBe(true);
+    expect(routesThrough([null], src("Whirlpool"))).toBe(false);
+    expect(routesThrough(["orca"], undefined)).toBeNull();
+    expect(routesThrough(["orca"], src())).toBeNull();
+  });
+  it("実際の応答に出たラベル（2026-12-07、36 銘柄）の対応: Whirlpool = Orca、Meteora DLMM = Meteora、Raydium CLMM、Byreal、Hadron、Manifest、PancakeSwap", () => {
+    const pairs: [string, string][] = [["Whirlpool", "orca"], ["Raydium CLMM", "raydium-clmm"], ["Meteora DLMM", "meteora"], ["Byreal", "byreal"], ["Hadron", "hadron"], ["Manifest", "manifest"], ["PancakeSwap", "pancakeswap-v3-solana"]];
+    for (const [label, dex] of pairs) expect(routesThrough([dex], { routers: ["metis"], labels: [label], maker: false })).toBe(true);
+    for (const label of ["Riptide", "Denali", "Scorch"]) expect(routesThrough(["orca"], { routers: ["metis"], labels: [label], maker: false })).toBeNull();
   });
   it("同じ側に範囲外のプールを数える（約定の条件を通るプールだけ）", () => {
     const p = (perShare: number, tradesH1 = 20) => ({ counted: true, perShare, tradesH1, reserve: 50_000 });

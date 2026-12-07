@@ -62,8 +62,8 @@ function PoolQuoteCard({ d, tt }: { d: TokenDetail; tt: TT }) {
   return (
     <Stat
       k={k}
-      v={usd(pq.midPerShare)}
-      n={t("tok.card.pq.n", { sell: usd(pq.sellPerShare), buy: usd(pq.buyPerShare), fee: pctAbs((pq.feeRate ?? 0) * 1e4), ticks: `${pq.ticksCrossed?.sell ?? 0}/${pq.ticksCrossed?.buy ?? 0}`, acc: pq.accountsRead ?? 0 })}
+      v={`${usd(pq.sellPerShare)}–${usd(pq.buyPerShare)}`}
+      n={t("tok.card.pq.n", { sell: usd(pq.sellPerShare), buy: usd(pq.buyPerShare), fee: pctAbs((pq.feeRate ?? 0) * 1e4) })}
       title={pq.midDeviationBps != null ? pct(pq.midDeviationBps) : undefined}
     />
   );
@@ -115,11 +115,25 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
   const poolDev = d.poolDeviationBps ?? d.deviationBps;
   const quoteDev = d.executable?.midDeviationBps ?? null;
   const pp = bandPosition(poolDev, band);
-  const qp = bandPosition(quoteDev, band);
-  const pqDev = d.poolQuote?.state === "ok" ? d.poolQuote.midDeviationBps : null;
-  const pqp = bandPosition(pqDev, band);
-  if (band === null || (pp === null && qp === null && pqp === null)) return null;
-  const onchainLine = d.onchain ? [t("tok.band.onchain"), d.onchainNote === "routed-closer" ? t("pq.note.routedCloser") : d.onchainNote === "printed-away" ? t("pq.note.printedAway") : null].filter(Boolean).join(" ") : null;
+  // Pool quote・経路の見積もりは、点ではなく Sell から Buy までの線分（売値〜買値の幅。参照の線がその中にあれば、取引できる値段の間に参照がある）
+  const refPrice = d.reference?.price ?? null;
+  const devOf = (v: number | null | undefined) => (v && refPrice ? (v / refPrice - 1) * 1e4 : null);
+  const segOf = (sell: number | null | undefined, buy: number | null | undefined) => {
+    const a = bandPosition(devOf(sell), band);
+    const b = bandPosition(devOf(buy), band);
+    return a === null || b === null ? null : { left: Math.min(a, b), width: Math.max(Math.abs(a - b), 1) };
+  };
+  const pqSeg = d.poolQuote?.state === "ok" ? segOf(d.poolQuote.sellPerShare, d.poolQuote.buyPerShare) : null;
+  const rtSeg = segOf(d.executable?.sell, d.executable?.buy);
+  if (band === null || (pp === null && pqSeg === null && rtSeg === null)) return null;
+  const fee = d.poolQuote?.state === "ok" && d.poolQuote.feeRate != null ? pctAbs(d.poolQuote.feeRate * 1e4) : "—";
+  const onchainLine = d.onchain
+    ? [
+        d.onchainNote === "between" ? t("tok.band.onchainInline") : (d.deviationBps ?? 0) > 0 ? t("tok.band.onchainPremium") : t("tok.band.onchainDiscount"),
+        d.onchainNote === "between" ? t("pq.note.between", { fee }) : null,
+        d.onchainNote === "routed-closer" ? t("pq.note.routedCloser") : null,
+      ].filter(Boolean).join(" ")
+    : null;
   const line =
     onchainLine ??
     (d.quoteCheck?.state === "differ"
@@ -137,15 +151,15 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
         <span className="track" />
         <span className="zone" />
         <span className="mid" />
+        {rtSeg !== null && <span className="seg routed" style={{ left: `${rtSeg.left}%`, width: `${rtSeg.width}%` }} />}
+        {pqSeg !== null && <span className="seg pq" style={{ left: `${pqSeg.left}%`, width: `${pqSeg.width}%` }} />}
         {pp !== null && <span className="pt pool" style={{ left: `${pp}%` }} />}
-        {qp !== null && <span className="pt quote" style={{ left: `${qp}%` }} />}
-        {pqp !== null && <span className="pt pq" style={{ left: `${pqp}%` }} />}
       </div>
       <div className="legend">
         <span><i className="z" />{t("tok.band.legendZ")}</span>
-        {pqp !== null && <span><i className="pq" />{t("tok.band.legendPQ")}</span>}
-        <span><i className="q" />{t("tok.band.legendQ")}</span>
-        <span><i className="p" />{t("tok.band.legendP")}</span>
+        {pqSeg !== null && <span><i className="pq" />{t("tok.band.legendPQ")}</span>}
+        {rtSeg !== null && <span><i className="rt" />{t("tok.band.legendRT")}</span>}
+        <span><i className="p" />{t("tok.band.legendLT")}</span>
       </div>
       {d.judgement && (
         <p className="notes">
@@ -247,16 +261,16 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
                 <PoolQuoteCard d={d} tt={tt} />
                 <Stat
                   k={t("tok.card.routed")}
-                  v={d.executable?.mid != null ? usd(d.executable.mid) : "—"}
+                  v={d.executable?.sell != null && d.executable.buy != null ? `${usd(d.executable.sell)}–${usd(d.executable.buy)}` : "—"}
                   n={d.executable ? t("tok.card.routed.n", { sell: usd(d.executable.sell), buy: usd(d.executable.buy) }) : "—"}
                   title={d.executable?.midDeviationBps != null ? pct(d.executable.midDeviationBps) : undefined}
                   via={viaText(d.executable?.source) ? t("tok.via", { v: viaText(d.executable?.source) as string }) : undefined}
                 />
               </div>
+              {d.listedRoute === false && <p className="dim">{t("tok.routeNote")}</p>}
               <BigBand d={d} tt={tt} />
               <Depth d={d} tt={tt} />
               {d.judgement?.why && <p className="dim">{tr(d.judgement.why)}</p>}
-              {d.listedRoute === false && <p className="dim">{t("tok.routeNote")}</p>}
               {d.poolsSameSide && <p className="dim">{t("tok.sameSide", { n: d.poolsSameSide.n, m: d.poolsSameSide.m })}</p>}
             </>
           )}

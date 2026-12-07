@@ -42,13 +42,18 @@ export type UniverseEntry = {
 
 /** 範囲外の行を Jupiter の $1,000 の Sell・Buy の見積もり（1 株あたり、倍率を入れた値）で確かめた結果。pending = 背景で確認中 */
 export type QuoteCheck = {
-  /** differ = プールは範囲外で、見積もりの中央は範囲内（または逆向きに範囲外）。Pool and quote differ */
+  /** differ = プールは範囲外で、見積もりの Sell も Buy も参照の範囲を越えていない。Pool and quote differ */
   state: "pending" | "differ" | "confirmed" | "unconfirmed";
   sellPerShare: number | null;
   buyPerShare: number | null;
   midPerShare: number | null;
   /** 見積もりの中央と参照価格の差（bps）。取れなければ null */
   midDeviationBps: number | null;
+  /** Sell・Buy それぞれと参照価格の差（bps）。取れていれば */
+  sellDeviationBps?: number;
+  buyDeviationBps?: number;
+  /** confirmed のとき、判定を決めた側（Premium = Sell、Discount = Buy）の差（bps）。一覧の % */
+  decidingBps?: number;
   /** 確かめてからの経過（秒）。前回の結果を出しているときだけ。pending（前回の結果なし）は無し */
   ageSec?: number;
   /** 見積もりの出どころ（Sell と Buy の合算）。取れていれば */
@@ -140,8 +145,8 @@ export type BoardRow = {
   poolQuote?: PoolQuoteView | null;
   /** 判定が Pool quote（onchain）で決まった行。チップに「onchain」の印 */
   onchain?: boolean;
-  /** onchain の行の注記: routed-closer = 経路の見積もりのほうが参照に近い（確約ではない）/ printed-away = 最後の約定は、プールがいま示す値から離れていた */
-  onchainNote?: "routed-closer" | "printed-away";
+  /** onchain の行の注記: routed-closer = 経路の見積もりの同じ側が範囲内（確約ではない）/ between = 参照価格は、このプールの売値と買値の間にある（In line。プールの手数料の幅） */
+  onchainNote?: "routed-closer" | "between";
 };
 
 export type Board = {

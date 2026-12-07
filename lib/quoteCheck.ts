@@ -9,20 +9,23 @@ import type { Multiplier, QuoteCheck, QuoteSource } from "./types";
 
 export { QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, QUOTE_RETRY_MS };
 
-/** 判定の確かめ。
- *  - confirmed: 中央が、プール価格の差と同じ向きに範囲の外 → Premium / Discount（quote-checked）
- *  - differ: 中央が範囲の内側、または逆向きに範囲の外 → Pool and quote differ（プールの約定と見積もりが一致しない。両方を出す）
+/** 判定の確かめ（指示 26: 「割高」は参照より高く売れること、「割安」は参照より安く買えること。Sell と Buy の中央では決めない）。
+ *  - confirmed: Sell > 参照 ×（1 + 信頼幅）→ Premium（quote-checked）／ Buy < 参照 ×（1 − 信頼幅）→ Discount（quote-checked）。decidingBps = その側の差
+ *  - differ: どちらでもない → Pool and quote differ（プールの約定と見積もりが一致しない。経路の見積もりは約定を保証しないので In line には書き換えず、両方を出す）
  *  - unconfirmed: 実際に試して見積もりが取れない・経路なし → Not comparable（quote unavailable）。試していない行には使わない（試していない行は pending）
- *  mid の差は、見積もりの中央と参照価格の差（bps）。一覧の % はこの値を出す */
-export function decideByQuote(poolDevBps: number, bandBps: number, refPrice: number, sellPerShare: number | null, buyPerShare: number | null): QuoteCheck {
+ *  mid の差は、見積もりの中央と参照価格の差（bps）。differ の行の「Quote」の % はこの値を出す */
+export function decideByQuote(bandBps: number, refPrice: number, sellPerShare: number | null, buyPerShare: number | null): QuoteCheck {
   if (sellPerShare === null || buyPerShare === null || !(refPrice > 0)) {
     return { state: "unconfirmed", sellPerShare, buyPerShare, midPerShare: null, midDeviationBps: null };
   }
   const mid = (sellPerShare + buyPerShare) / 2;
   const midDev = (mid / refPrice - 1) * 1e4;
-  // 見積もりの中央が範囲内、または逆向きに範囲外 → differ（プールと見積もりは別々の証拠。どちらにも丸めない）。同じ向きに範囲外 → confirmed
-  const state = Math.abs(midDev) > bandBps && Math.sign(midDev) === Math.sign(poolDevBps) ? "confirmed" : "differ";
-  return { state, sellPerShare, buyPerShare, midPerShare: mid, midDeviationBps: midDev };
+  const sellDev = (sellPerShare / refPrice - 1) * 1e4;
+  const buyDev = (buyPerShare / refPrice - 1) * 1e4;
+  const base = { sellPerShare, buyPerShare, midPerShare: mid, midDeviationBps: midDev, sellDeviationBps: sellDev, buyDeviationBps: buyDev };
+  if (sellDev > bandBps) return { state: "confirmed", ...base, decidingBps: sellDev };
+  if (buyDev < -bandBps) return { state: "confirmed", ...base, decidingBps: buyDev };
+  return { state: "differ", ...base };
 }
 
 export type CheckTarget = { ticker: string; mint: string; poolPrice: number; decimals: number; multiplier: Multiplier; reserve: number };

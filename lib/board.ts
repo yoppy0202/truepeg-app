@@ -13,7 +13,7 @@ import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { markLagging } from "./boardView";
 import { LAG_MIN_TOKENS } from "./params";
 import { knownUnsupported, lastPoolQuote, poolQuoteFailedFinal, schedulePoolQuotes, type PoolQuoteOutcome, type PoolQuoteTarget } from "./poolQuote";
-import { decideByPoolQuote, routedInBand } from "./poolQuoteVerdict";
+import { decideByPoolQuote, routedSideInBand } from "./poolQuoteVerdict";
 import type { Board, BoardRow, PoolQuoteView, UniverseEntry } from "./types";
 
 const MINT_TTL = 5 * 60_000;
@@ -71,7 +71,7 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
       targets.push({ ticker: r.ticker, mint: r.mint, poolPrice: r.poolPrice as number, decimals: (infos.get(r.mint) as MintInfo).decimals, multiplier: r.multiplier as NonNullable<BoardRow["multiplier"]>, reserve: r.reserveUsd ?? 0 });
     }
     // Pool quote（プールの状態から計算。Raydium CLMM だけ）。計算できた行は、この結果で判定する。まだ結果が無い行は pending（Checking quote…）
-    if (onchainStep(r, poolDev, c, infos, pqTargets, now)) return;
+    if (onchainStep(r, c, infos, pqTargets, now)) return;
     if (!c) {
       if (failedFinal(r.ticker, now)) {
         r.quote = { state: "unconfirmed", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
@@ -81,7 +81,7 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
       }
       return;
     }
-    const q = decideByQuote(poolDev, r.bandBps as number, (r.reference as NonNullable<BoardRow["reference"]>).price, c.sell, c.buy);
+    const q = decideByQuote(r.bandBps as number, (r.reference as NonNullable<BoardRow["reference"]>).price, c.sell, c.buy);
     r.quote = q.state === "unconfirmed" ? q : { ...q, ageSec: c.ageSec, source: c.source };
     if (q.state === "unconfirmed") {
       unconfirmed();
@@ -89,7 +89,7 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
       // プール（実際の約定）と見積もり（確約ではない）は別々の証拠。どちらにも丸めず、% はプールのまま持ち、見積もりの差は quote.midDeviationBps に持つ（一覧は両方を出す）
       r.verdict = "differ";
     } else if (q.state === "confirmed") {
-      r.deviationBps = q.midDeviationBps;
+      r.deviationBps = q.decidingBps as number; // Premium = Sell の差、Discount = Buy の差
     }
   });
   scheduleChecks(targets, now);
@@ -116,7 +116,7 @@ export const poolQuoteView = view;
 
 /** Pool quote で判定する。決めた行・結果待ち（pending）の行は true（呼び出し側は経路の見積もりの表に進まない）。計算できない行は false（指示 22 の表に進む）。
  *  経路の見積もり（c）は判定に使わず、r.quote に残して注記と詳細の表示だけに使う */
-function onchainStep(r: BoardRow, poolDev: number, c: ReturnType<typeof lastCheck>, infos: Map<string, MintInfo | null>, pqTargets: PoolQuoteTarget[], now: number): boolean {
+function onchainStep(r: BoardRow, c: ReturnType<typeof lastCheck>, infos: Map<string, MintInfo | null>, pqTargets: PoolQuoteTarget[], now: number): boolean {
   const ref = (r.reference as NonNullable<BoardRow["reference"]>).price;
   const unsupported = knownUnsupported(r.poolAddress, now);
   const pl = lastPoolQuote(r.poolAddress, now);
@@ -138,18 +138,16 @@ function onchainStep(r: BoardRow, poolDev: number, c: ReturnType<typeof lastChec
   }
   r.poolQuote = view(pl.out, pl.ageSec, ref, false);
   if (!pl.out.ok) return false;
-  const d = decideByPoolQuote(poolDev, r.bandBps as number, ref, pl.out.q.sellPerShare, pl.out.q.buyPerShare);
+  const d = decideByPoolQuote(r.bandBps as number, ref, pl.out.q.sellPerShare, pl.out.q.buyPerShare);
   if (!d) return false;
   // 経路の見積もりは、注記と詳細の表示だけ（判定には使わない）
-  r.quote = c ? { ...decideByQuote(poolDev, r.bandBps as number, ref, c.sell, c.buy), ageSec: c.ageSec, source: c.source } : { state: "pending", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
+  r.quote = c ? { ...decideByQuote(r.bandBps as number, ref, c.sell, c.buy), ageSec: c.ageSec, source: c.source } : { state: "pending", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null };
   r.onchain = true;
-  r.deviationBps = d.midDeviationBps;
-  if (d.state === "differ") {
-    r.verdict = "differ";
-  } else if (d.state === "inline") {
+  r.deviationBps = d.decidingBps;
+  if (d.state === "inline") {
     r.verdict = "in band";
-    r.onchainNote = "printed-away";
-  } else if (c && routedInBand(r.bandBps as number, ref, c.sell, c.buy)) {
+    r.onchainNote = "between";
+  } else if (c && routedSideInBand(d.state, r.bandBps as number, ref, c.sell, c.buy)) {
     r.onchainNote = "routed-closer";
   }
   return true;

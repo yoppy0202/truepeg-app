@@ -37,7 +37,7 @@ export function MethodEn() {
     <h2>Verdicts</h2>
     <ul>
       <li><strong>In line</strong>: the gap is smaller than the confidence range, so it may not be real.</li>
-      <li><strong>Premium / Discount</strong>: the gap is outside the confidence range (above / below the reference price).</li>
+      <li><strong>Premium / Discount</strong>: <strong>Premium means you could sell above the reference price; Discount means you could buy below it</strong>, by more than the confidence range. This is decided by what a $1,000 Sell or Buy would actually get (the Pool quote, or a routed quote when none can be computed), not by the pool&apos;s last trade and not by the midpoint of Sell and Buy: a pool with a 1% fee can sit anywhere within 1% of the market without anyone profiting.</li>
       <li><strong>Not comparable</strong>: no reference, quote age effect unknown, low liquidity (under {k(THIN_RESERVE_USD)}), an empty pool or stale price (last trade more than {LAST_TRADE_MAX_MIN} minutes ago, or fewer than {MIN_TRADES_H1} trades in the last hour). Nothing is estimated for these, and their Premium / Discount and Without multiplier values are not shown.</li>
     </ul>
     <p>
@@ -56,23 +56,23 @@ export function MethodEn() {
     <p>The page shows only how many checks need attention; there is no overall score.</p>
 
     <h2>Quote check</h2>
-    <p>The pool price (actual onchain fills) and a routed quote (not a guaranteed fill) are separate evidence. When a row is outside the confidence range, TruePeg checks it in the background against a ${QUOTE_CHECK_USD.toLocaleString("en-US")} Jupiter quote (Sell and Buy, price per share after the multiplier; RFQ market-maker routes are excluded). TruePeg never rewrites an outside-band pool price to In line. When the two disagree it shows both:</p>
+    <p><strong>Premium means you could sell above the reference price; Discount means you could buy below it.</strong> The pool&apos;s last trade (actual onchain fills) and a routed quote (not a guaranteed fill) are separate evidence. When a row is outside the confidence range, TruePeg checks it in the background against a ${QUOTE_CHECK_USD.toLocaleString("en-US")} Jupiter quote (Sell and Buy, price per share after the multiplier; RFQ market-maker routes are excluded). This table is used when no Pool quote can be computed (see the next section). TruePeg never rewrites an outside-band pool price to In line. When the quote does not settle it, it shows both:</p>
     <div className="table-wrap">
       <table>
         <thead>
-          <tr><th scope="col">Pool price</th><th scope="col">Quote midpoint</th><th scope="col">Verdict</th><th scope="col">% on the board</th></tr>
+          <tr><th scope="col">Pool price (last trade)</th><th scope="col">Routed quote</th><th scope="col">Verdict</th><th scope="col">% on the board</th></tr>
         </thead>
         <tbody>
           <tr><td>Inside the range</td><td>(not fetched)</td><td>In line</td><td>Gap at the pool price</td></tr>
-          <tr><td>Outside</td><td>Outside, same direction</td><td>Premium / Discount (quote-checked)</td><td>Gap at the quote</td></tr>
-          <tr><td>Outside</td><td>Inside the range</td><td>Pool and quote differ</td><td>Both: Pool −8.2% · Quote −0.3%</td></tr>
-          <tr><td>Outside</td><td>Outside, opposite direction</td><td>Pool and quote differ</td><td>Both</td></tr>
+          <tr><td>Outside</td><td>Sell above the reference range</td><td>Premium (quote-checked)</td><td>Sell against the reference</td></tr>
+          <tr><td>Outside</td><td>Buy below the reference range</td><td>Discount (quote-checked)</td><td>Buy against the reference</td></tr>
+          <tr><td>Outside</td><td>Neither</td><td>Pool and quote differ</td><td>Both: Pool −8.2% · Quote −0.3%</td></tr>
           <tr><td>Outside</td><td>Not available</td><td>Not comparable (quote unavailable)</td><td>None</td></tr>
           <tr><td>Outside</td><td>Waiting in the queue</td><td>Checking quote… (last result if any)</td><td>Dimmed</td></tr>
         </tbody>
       </table>
     </div>
-    <p>For Pool and quote differ the note reads: The onchain pool trades N% from the reference; a routed quote does not. A quote is not a guaranteed fill. The token page and Check a trade show how each quote was routed (via …). If it is outside the range in the same direction, the verdict stays Premium / Discount, marked quote-checked, and the % shown is the quote midpoint against the reference (the pool-price gap stays on the token page). If the quotes cannot be had, the row is Not comparable (quote unavailable: could not confirm the pool price) and no % is shown; it returns to a normal verdict once a quote is had. While a row is being re-checked, its last result keeps showing with its age (quote-checked 6 min ago, for up to 60 minutes). Rows outside the range wait in a queue and are checked one at a time (Sell and Buy), largest liquidity first, cached for {QUOTE_CHECK_TTL_MS / 60_000} minutes, at most {QUOTE_BG_PER_MIN} background quotes per minute (the rest continue in the next minute); a Check a trade request always goes first. A row whose turn has not come shows Checking quote…. Quote unavailable is shown only after a quote was actually tried and failed twice (the second try one minute after the first). Rows fill in after the first response.</p>
+    <p>For Pool and quote differ the note reads: The onchain pool trades N% from the reference; a routed quote does not. A quote is not a guaranteed fill. The token page and Check a trade show how each quote was routed (via …). If the routed Sell is above the reference range (or the Buy below it), the verdict is Premium (or Discount), marked quote-checked, and the % shown is that Sell (or Buy) against the reference (the pool-price gap stays on the token page). If the quotes cannot be had, the row is Not comparable (quote unavailable: could not confirm the pool price) and no % is shown; it returns to a normal verdict once a quote is had. While a row is being re-checked, its last result keeps showing with its age (quote-checked 6 min ago, for up to 60 minutes). Rows outside the range wait in a queue and are checked one at a time (Sell and Buy), largest liquidity first, cached for {QUOTE_CHECK_TTL_MS / 60_000} minutes, at most {QUOTE_BG_PER_MIN} background quotes per minute (the rest continue in the next minute); a Check a trade request always goes first. A row whose turn has not come shows Checking quote…. Quote unavailable is shown only after a quote was actually tried and failed twice (the second try one minute after the first). Rows fill in after the first response.</p>
     <p><strong>Reference may be lagging.</strong> The futures reference is about 10 minutes old. When {LAG_MIN_TOKENS} or more tokens are quote-checked as Premium (or {LAG_MIN_TOKENS} or more as Discount) in the same refresh, TruePeg adds a small &quot;Reference may be lagging&quot; note beside those verdicts and one line above the table with the reference&apos;s age, because a market-wide move can look like a gap until the reference catches up. It is a note only: verdicts, percentages and ranges are not changed.</p>
 
     <h2>Pool quote (computed from pool state)</h2>
@@ -81,18 +81,18 @@ export function MethodEn() {
     <div className="table-wrap">
       <table>
         <thead>
-          <tr><th scope="col">Pool price (last trade)</th><th scope="col">Pool quote midpoint</th><th scope="col">Verdict</th><th scope="col">% on the board</th></tr>
+          <tr><th scope="col">Pool price (last trade)</th><th scope="col">Pool quote</th><th scope="col">Verdict</th><th scope="col">% on the board</th></tr>
         </thead>
         <tbody>
           <tr><td>Inside the range</td><td>(not computed)</td><td>In line</td><td>Gap at the pool price</td></tr>
-          <tr><td>Outside</td><td>Outside, same side</td><td>Premium / Discount (onchain)</td><td>Gap at the Pool quote. If a routed quote is inside the range: A routed quote is closer to the reference (not guaranteed).</td></tr>
-          <tr><td>Outside</td><td>Inside the range</td><td>In line (onchain)</td><td>Gap at the Pool quote. The last trade printed away from where the pool now quotes.</td></tr>
-          <tr><td>Outside</td><td>Outside, opposite side</td><td>Pool and quote differ</td><td>Both</td></tr>
+          <tr><td>Outside</td><td>Sell above the reference range</td><td>Premium (onchain)</td><td>Sell against the reference (Sell +0.8%). If the routed Sell is inside the range: A routed quote is closer to the reference (not guaranteed).</td></tr>
+          <tr><td>Outside</td><td>Buy below the reference range</td><td>Discount (onchain)</td><td>Buy against the reference (Buy −7.9%). If the routed Buy is inside the range: the same note.</td></tr>
+          <tr><td>Outside</td><td>Neither (the reference sits between Sell and Buy, or near)</td><td>In line</td><td>Two lines: Sell −0.35% / Buy +1.74%. The reference sits between this pool&apos;s sell and buy prices (pool fee 1.00%).</td></tr>
           <tr><td>Outside</td><td>Cannot be computed</td><td>The quote-check table above</td><td>As above</td></tr>
         </tbody>
       </table>
     </div>
-    <p>A small &quot;onchain&quot; mark beside the verdict tells it apart from quote-checked. In the Within-band bar the pool price is a filled dot, the Pool quote a double circle and the routed quote a hollow dot. The token page shows three pieces of evidence (pool price, Pool quote, routed quote) and a small &quot;Depth near the price&quot; table: the amount that moves the pool price by 1%, 5% and 10% on the Sell and Buy side, counted only where the bitmap was checked (otherwise it says more than). Check a trade adds the amount within ±1% of the price to the liquidity check.</p>
+    <p>Pool and quote differ is not used for a row with a Pool quote: the gap between the last trade and the Pool quote is normal (CoinGecko can lag, and the pool fee is a width, not a point). The midpoint of Sell and Buy is not a price anyone can trade at, so it decides nothing. A small &quot;onchain&quot; mark beside the verdict tells it apart from quote-checked. In the Within-band bar the Pool quote is a thick line from Sell to Buy (if the reference line falls inside it, the reference sits between what the pool pays and charges), the routed quote a thin dashed line from Sell to Buy, and the last trade a small dot. The token page shows three pieces of evidence (pool price, Pool quote, routed quote) and a small &quot;Depth near the price&quot; table: the amount that moves the pool price by 1%, 5% and 10% on the Sell and Buy side, counted only where the bitmap was checked (otherwise it says more than). Check a trade adds the amount within ±1% of the price to the liquidity check.</p>
 
     <h2>When futures prices are unavailable</h2>
     <p>If CoinGecko cannot return the futures prices for a few minutes, the Board, token pages and Check a trade still show pool prices, liquidity, multipliers and quotes. Every token is Not comparable (reference temporarily unavailable) until the next successful refresh; nothing is estimated. Retries are spaced out (1, 2, 5, then 15 minutes), and while they are, the last complete snapshot is shown with its time.</p>

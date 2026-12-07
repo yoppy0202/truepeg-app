@@ -42,7 +42,9 @@ export type CheckBase = {
   quoteDeviationBps: number | null;
   /** 判定が Pool quote（プールの状態から計算）で決まった（チップの横に「onchain」と注記） */
   onchain: boolean;
-  onchainNote?: "routed-closer" | "printed-away";
+  onchainNote?: "routed-closer" | "between";
+  /** onchain の In line の行（between）で出す、Pool quote の Sell・Buy と参照の差（bps）とプールの手数料 */
+  poolSides?: { sellBps: number; buyBps: number; feeRate: number | null } | null;
   /** 信頼区間の幅（内部単位 1/100 %）。参照が無ければ null */
   bandBps: number | null;
   referencePrice: number | null;
@@ -96,11 +98,14 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
     checks,
     attention: attentionCount(checks),
     verdict: verdictLabel(row.verdict, row.deviationBps),
-    // Pool quote で決まった Differ は、プールの約定の差と Pool quote の差を並べる（deviationBps は Pool quote の差で持っている）
-    deviationBps: row.verdict === "differ" && row.onchain ? (row.poolDeviationBps ?? row.deviationBps) : row.deviationBps,
-    quoteDeviationBps: row.verdict === "differ" ? (row.onchain ? row.deviationBps : (row.quote?.midDeviationBps ?? null)) : null,
+    deviationBps: row.deviationBps,
+    quoteDeviationBps: row.verdict === "differ" ? (row.quote?.midDeviationBps ?? null) : null,
     onchain: !!row.onchain,
     onchainNote: row.onchainNote,
+    poolSides:
+      row.onchainNote === "between" && row.poolQuote?.state === "ok" && row.reference && row.poolQuote.sellPerShare && row.poolQuote.buyPerShare
+        ? { sellBps: (row.poolQuote.sellPerShare / row.reference.price - 1) * 1e4, buyBps: (row.poolQuote.buyPerShare / row.reference.price - 1) * 1e4, feeRate: row.poolQuote.feeRate ?? null }
+        : null,
     bandBps: row.bandBps,
     referencePrice: row.reference?.price ?? null,
     pricePerShare: row.perShare,

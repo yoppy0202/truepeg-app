@@ -1,23 +1,34 @@
 // Pool quote（プールの状態から計算）による判定。画面・サーバーのどちらからも読めるように、重い import を持たない純粋な関数だけ。
 //
-// 判定の表（範囲外の行について。プール価格が範囲内の行は、この関数に来ない = In line のまま）:
-//   Pool quote の中央が、プール価格の差と同じ側に範囲外 → confirmed（Premium / Discount（onchain））。% は Pool quote の差
-//   Pool quote の中央が範囲内                              → inline（In line。注記: 最後の約定は、プールがいま示す値から離れていた）。% は Pool quote の差
-//   Pool quote の中央が、逆側に範囲外                      → differ（プールの約定と Pool quote が別の側。どちらにも丸めず Differ。表に無い組み合わせ）
-//   計算できない                                           → 判定しない（呼び出し側が指示 22 の表: quote-checked / differ / Not comparable に回す）
-// 経路の見積もり（Jupiter）は判定に使わない。範囲内なら注記だけ（A routed quote is closer to the reference (not guaranteed).）
-export type OnchainDecision = { state: "confirmed" | "inline" | "differ"; midDeviationBps: number };
+// 定義（指示 26）: 「割高」は参照価格より高く売れること、「割安」は参照価格より安く買えること。
+// Sell と Buy の中央は取引できる値段ではない（手数料 1% のプールは、価格が実勢から ±1% の中のどこにあっても裁定されない）ので、判定に使わない。
+//
+// 判定の表（プール価格が範囲外の行について。範囲内の行は、この関数に来ない = In line のまま）:
+//   Pool quote の Sell（1 株あたりの受取）> 参照 ×（1 + 信頼幅） → premium（Premium（onchain））。% は Sell と参照の差
+//   Pool quote の Buy（1 株あたりの支払）< 参照 ×（1 − 信頼幅） → discount（Discount（onchain））。% は Buy と参照の差
+//   どちらでもない（参照が Sell と Buy の間か、その近く）        → inline（In line。「Sell −0.35% / Buy +1.74%」と注記）
+//   計算できない                                                → 判定しない（呼び出し側が経路の見積もりの表: quote-checked / differ / Not comparable に回す）
+// Pool quote が計算できる行では「Pool and quote differ」は使わない。経路の見積もり（Jupiter）は判定に使わず、同じ側が範囲内なら注記だけ
+export type OnchainDecision = {
+  state: "premium" | "discount" | "inline";
+  sellDeviationBps: number;
+  buyDeviationBps: number;
+  /** 一覧の % の元（premium = Sell の差、discount = Buy の差、inline = 中央の差。inline は画面で Sell / Buy の 2 つを出す） */
+  decidingBps: number;
+};
 
-export function decideByPoolQuote(poolDevBps: number, bandBps: number, refPrice: number, sellPerShare: number, buyPerShare: number): OnchainDecision | null {
+export function decideByPoolQuote(bandBps: number, refPrice: number, sellPerShare: number, buyPerShare: number): OnchainDecision | null {
   if (!(refPrice > 0) || !(sellPerShare > 0) || !(buyPerShare > 0)) return null;
-  const mid = (sellPerShare + buyPerShare) / 2;
-  const dev = (mid / refPrice - 1) * 1e4;
-  if (Math.abs(dev) <= bandBps) return { state: "inline", midDeviationBps: dev };
-  return { state: Math.sign(dev) === Math.sign(poolDevBps) ? "confirmed" : "differ", midDeviationBps: dev };
+  const sell = (sellPerShare / refPrice - 1) * 1e4;
+  const buy = (buyPerShare / refPrice - 1) * 1e4;
+  if (sell > bandBps) return { state: "premium", sellDeviationBps: sell, buyDeviationBps: buy, decidingBps: sell };
+  if (buy < -bandBps) return { state: "discount", sellDeviationBps: sell, buyDeviationBps: buy, decidingBps: buy };
+  return { state: "inline", sellDeviationBps: sell, buyDeviationBps: buy, decidingBps: (sell + buy) / 2 };
 }
 
-/** 経路の見積もりの中央が参照の範囲内か（onchain の行の注記 routed-closer の条件）。取れていなければ false */
-export function routedInBand(bandBps: number, refPrice: number, sell: number | null, buy: number | null): boolean {
-  if (sell === null || buy === null || !(refPrice > 0)) return false;
-  return Math.abs(((sell + buy) / 2 / refPrice - 1) * 1e4) <= bandBps;
+/** 経路の見積もりの、判定と同じ側（Premium なら Sell、Discount なら Buy）が参照の範囲内か（onchain の行の注記 routed-closer の条件）。取れていなければ false */
+export function routedSideInBand(state: "premium" | "discount", bandBps: number, refPrice: number, sell: number | null, buy: number | null): boolean {
+  const p = state === "premium" ? sell : buy;
+  if (p === null || !(refPrice > 0)) return false;
+  return Math.abs((p / refPrice - 1) * 1e4) <= bandBps;
 }
