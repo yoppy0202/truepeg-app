@@ -3,7 +3,7 @@
 // 失敗したら null（呼び出し側が「見積もり不可」と出す）。値は作らない。
 import { takeGlobal } from "./limits";
 import { QUOTE_BG_PER_MIN } from "./params";
-import type { Multiplier } from "./types";
+import type { Multiplier, QuoteSource } from "./types";
 
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const USDC_DECIMALS = 6;
@@ -54,7 +54,28 @@ export function summarizeQuote(
 }
 
 /** 見積もりの結果。out が null のときは reason に理由（insufficient liquidity = Jupiter returns no route, unavailable = network or format error） */
-export type QuoteResult = { out: number | null; reason: "insufficient liquidity" | "unavailable" | null; why?: FailWhy };
+export type QuoteResult = { out: number | null; reason: "insufficient liquidity" | "unavailable" | null; why?: FailWhy; /** 出どころ（取れたときだけ） */ source?: QuoteSource };
+
+/** 見積もりから RFQ（jupiterz。マーケットメイカーの提示で、拒否権つき）を除く。確約でない提示を、判定の根拠にしない（指示 22） */
+export const EXCLUDE_ROUTERS = "jupiterz";
+
+/** /swap/v2/order の応答から出どころを取り出す（値は応答のまま。無い項目は空） */
+export function sourceOf(body: { router?: unknown; maker?: unknown; routePlan?: unknown } | null): QuoteSource | undefined {
+  if (!body) return undefined;
+  const plan = Array.isArray(body.routePlan) ? (body.routePlan as { swapInfo?: { label?: unknown } }[]) : [];
+  const labels = plan.map((p) => p?.swapInfo?.label).filter((l): l is string => typeof l === "string" && l.length > 0);
+  const routers = typeof body.router === "string" && body.router ? [body.router] : [];
+  const maker = typeof body.maker === "string" && body.maker.length > 0;
+  return routers.length === 0 && labels.length === 0 && !maker ? undefined : { routers, labels, maker };
+}
+
+/** Sell と Buy の出どころを 1 つにまとめる（重複なし。順序は出現順） */
+export function mergeSources(...xs: (QuoteSource | undefined)[]): QuoteSource | undefined {
+  const ys = xs.filter((x): x is QuoteSource => !!x);
+  if (ys.length === 0) return undefined;
+  const uniq = (a: string[]) => [...new Set(a)];
+  return { routers: uniq(ys.flatMap((y) => y.routers)), labels: uniq(ys.flatMap((y) => y.labels)), maker: ys.some((y) => y.maker) };
+}
 
 const g = globalThis as unknown as {
   __jup?: { chain: Promise<unknown>; cache: Map<string, { at: number; r: QuoteResult }> };
@@ -158,9 +179,9 @@ export function quoteRaw(inputMint: string, outputMint: string, amountRaw: numbe
     stats.calls++;
     let r: QuoteResult = { out: null, reason: "unavailable", why: "network" };
     let status: number | null = null;
-    let body = null as { outAmount?: string; error?: string } | null;
+    let body = null as { outAmount?: string; error?: string; router?: unknown; maker?: unknown; routePlan?: unknown } | null;
     try {
-      const res = await fetch(`${BASE}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amountRaw}`, {
+      const res = await fetch(`${BASE}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amountRaw}&excludeRouters=${EXCLUDE_ROUTERS}`, {
         headers: { accept: "application/json" },
         cache: "no-store",
         signal: AbortSignal.timeout(10_000),
@@ -168,7 +189,7 @@ export function quoteRaw(inputMint: string, outputMint: string, amountRaw: numbe
       status = res.status;
       body = (await res.json().catch(() => null)) as typeof body;
       const n = Number(body?.outAmount);
-      if (res.ok && Number.isFinite(n) && n > 0) r = { out: n, reason: null };
+      if (res.ok && Number.isFinite(n) && n > 0) r = { out: n, reason: null, source: sourceOf(body) };
       else {
         const why = body === null && res.ok ? "format" : classifyFailure(status, body, null);
         r = why === "no route" ? { out: null, reason: "insufficient liquidity", why } : { out: null, reason: "unavailable", why: why ?? "format" };
@@ -206,6 +227,8 @@ export type SizeQuote = {
   costUsd: number | null;
   /** 見積もりの 1 株あたりを、採用プールの現在の 1 株あたりと比べた差（内部単位 1/100 %）。Sell は負、Buy は正の方向に動く。プール価格が無ければ null */
   impactBps: number | null;
+  /** この見積もりの出どころ（router・各段のラベル・maker の有無）。取れていれば */
+  source?: QuoteSource;
 };
 
 const impactOf = (pricePerShare: number, poolPerShare: number | null): number | null =>

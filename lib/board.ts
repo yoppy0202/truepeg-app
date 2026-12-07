@@ -4,7 +4,7 @@ import { redact } from "./limits";
 import { callsToday, dailyLimit } from "./coingecko";
 import { isUnreliable, judge } from "./band";
 import { deviationBps, marketState, perShare, qualityFlags } from "./fairvalue";
-import { WHY_DISAGREE, WHY_UNAVAILABLE } from "./quoteNotes";
+import { WHY_UNAVAILABLE } from "./quoteNotes";
 import { decideByQuote, failedFinal, lastCheck, scheduleChecks, type CheckTarget } from "./quoteCheck";
 import { SnapshotStore, asOfLabel, fetchSnapshot } from "./snapshot";
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
@@ -77,18 +77,14 @@ export function applyQuoteChecks(rows: BoardRow[], infos: Map<string, MintInfo |
       return;
     }
     const q = decideByQuote(poolDev, r.bandBps as number, (r.reference as NonNullable<BoardRow["reference"]>).price, c.sell, c.buy);
-    r.quote = q.state === "unconfirmed" ? q : { ...q, ageSec: c.ageSec };
+    r.quote = q.state === "unconfirmed" ? q : { ...q, ageSec: c.ageSec, source: c.source };
     if (q.state === "unconfirmed") {
       unconfirmed();
-    } else if (q.state === "in-line") {
-      r.verdict = "in band";
-      r.deviationBps = q.midDeviationBps;
-      r.stalePoolPrice = true;
+    } else if (q.state === "differ") {
+      // プール（実際の約定）と見積もり（確約ではない）は別々の証拠。どちらにも丸めず、% はプールのまま持ち、見積もりの差は quote.midDeviationBps に持つ（一覧は両方を出す）
+      r.verdict = "differ";
     } else if (q.state === "confirmed") {
       r.deviationBps = q.midDeviationBps;
-    } else if (q.state === "disagree") {
-      r.verdict = "not comparable";
-      r.why = WHY_DISAGREE;
     }
   });
   scheduleChecks(targets, now);

@@ -4,16 +4,15 @@
 // 順番待ち: 範囲外の行を列に入れ、背景の枠（1 分 QUOTE_BG_PER_MIN 回）の中で、流動性の大きい順に 1 行（Sell + Buy の 2 回）ずつ確かめる。
 // 枠を使い切ったら次の 1 分に続きから。1 回の更新あたりの行数の上限は無い（上限は 1 分 8 回・利用者優先・全体の 1 分 20 回・1 日 4,000 回）。
 import { QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, QUOTE_RETRY_MS, QUOTE_SHOW_MAX_MS } from "./params";
-import { USDC_MINT, backgroundWaitMs, quoteBackground, sellAmountRaw, summarizeBuy, summarizeSell } from "./jupiter";
-import type { Multiplier, QuoteCheck } from "./types";
+import { USDC_MINT, backgroundWaitMs, mergeSources, quoteBackground, sellAmountRaw, summarizeBuy, summarizeSell } from "./jupiter";
+import type { Multiplier, QuoteCheck, QuoteSource } from "./types";
 
 export { QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, QUOTE_RETRY_MS };
 
 /** 判定の確かめ。
- *  - in-line: 見積もりの中央が範囲（band）の内側 → In line（プール価格が古い）
- *  - confirmed: 中央が、プール価格の差と同じ向きに範囲の外 → Premium / Discount（見積もりで確認済み）
+ *  - confirmed: 中央が、プール価格の差と同じ向きに範囲の外 → Premium / Discount（quote-checked）
+ *  - differ: 中央が範囲の内側、または逆向きに範囲の外 → Pool and quote differ（プールの約定と見積もりが一致しない。両方を出す）
  *  - unconfirmed: 実際に試して見積もりが取れない・経路なし → Not comparable（quote unavailable）。試していない行には使わない（試していない行は pending）
- *  - disagree: 見積もりは取れたが、中央がプール価格と逆向きに範囲の外 → 判定は出さない（Not comparable。理由 pool price and quote disagree）
  *  mid の差は、見積もりの中央と参照価格の差（bps）。一覧の % はこの値を出す */
 export function decideByQuote(poolDevBps: number, bandBps: number, refPrice: number, sellPerShare: number | null, buyPerShare: number | null): QuoteCheck {
   if (sellPerShare === null || buyPerShare === null || !(refPrice > 0)) {
@@ -21,16 +20,15 @@ export function decideByQuote(poolDevBps: number, bandBps: number, refPrice: num
   }
   const mid = (sellPerShare + buyPerShare) / 2;
   const midDev = (mid / refPrice - 1) * 1e4;
-  const state = Math.abs(midDev) <= bandBps ? "in-line" : Math.sign(midDev) === Math.sign(poolDevBps) ? "confirmed" : "disagree";
+  // 見積もりの中央が範囲内、または逆向きに範囲外 → differ（プールと見積もりは別々の証拠。どちらにも丸めない）。同じ向きに範囲外 → confirmed
+  const state = Math.abs(midDev) > bandBps && Math.sign(midDev) === Math.sign(poolDevBps) ? "confirmed" : "differ";
   return { state, sellPerShare, buyPerShare, midPerShare: mid, midDeviationBps: midDev };
 }
-
-export { QUOTE_NOTE_IN_LINE, WHY_DISAGREE } from "./quoteNotes";
 
 export type CheckTarget = { ticker: string; mint: string; poolPrice: number; decimals: number; multiplier: Multiplier; reserve: number };
 
 /** 確かめた結果（1 株あたりの実効価格）。キャッシュするのは成功と経路なしだけ（失敗はキャッシュしない） */
-type Cached = { at: number; sell: number | null; buy: number | null };
+type Cached = { at: number; sell: number | null; buy: number | null; source?: QuoteSource };
 /** 順番待ちの 1 件。notBefore より前には取りに行かない（失敗後の取り直しの待ち） */
 type Queued = CheckTarget & { notBefore: number };
 /** 実際に試して取れなかった記録。final = 取り直しでも取れなかった（Not comparable を出す。QUOTE_CHECK_TTL_MS たつと消えて、次の 15 分の取り直しでまた試す） */
@@ -61,11 +59,11 @@ export function cachedCheck(ticker: string, now = Date.now()): { sell: number | 
 
 /** 前回までの確かめ（QUOTE_SHOW_MAX_MS 以内）。15 分を超えていても返す（取り直している間は前回の結果を出し続ける）。キーは銘柄だけ（価格・時刻は入れない）。
  *  fresh = 15 分以内（取り直し不要）、ageSec = 確かめてからの経過 */
-export function lastCheck(ticker: string, now = Date.now()): { sell: number | null; buy: number | null; ageSec: number; fresh: boolean } | undefined {
+export function lastCheck(ticker: string, now = Date.now()): { sell: number | null; buy: number | null; ageSec: number; fresh: boolean; source?: QuoteSource } | undefined {
   const c = st.cache.get(ticker);
   if (!c) return undefined;
   const age = Math.max(0, now - c.at);
-  return age < QUOTE_SHOW_MAX_MS ? { sell: c.sell, buy: c.buy, ageSec: Math.floor(age / 1000), fresh: age < QUOTE_CHECK_TTL_MS } : undefined;
+  return age < QUOTE_SHOW_MAX_MS ? { sell: c.sell, buy: c.buy, ageSec: Math.floor(age / 1000), fresh: age < QUOTE_CHECK_TTL_MS, source: c.source } : undefined;
 }
 
 /** 実際に試して、取り直しでも取れなかったか（前回の結果が無い行の「quote unavailable」の根拠。試していない行は false） */
@@ -159,6 +157,6 @@ async function runCheck(t: CheckTarget): Promise<"ok" | "failed" | "skipped"> {
   if (sell.reason === "unavailable" || buy.reason === "unavailable") return "failed"; // 実際に試して取れなかった（キャッシュしない）
   const s = sell.out === null ? null : summarizeSell(QUOTE_CHECK_USD, raw, sell.out, t.decimals, t.multiplier, null).pricePerShare;
   const b = buy.out === null ? null : summarizeBuy(QUOTE_CHECK_USD, buy.out, t.decimals, t.multiplier, null).pricePerShare;
-  st.cache.set(t.ticker, { at: Date.now(), sell: s, buy: b }); // 経路なし（null）もキャッシュ
+  st.cache.set(t.ticker, { at: Date.now(), sell: s, buy: b, source: mergeSources(sell.source, buy.source) }); // 経路なし（null）もキャッシュ
   return "ok";
 }

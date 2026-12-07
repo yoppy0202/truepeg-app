@@ -2,15 +2,16 @@
 import { cgGet } from "./coingecko";
 import { judge, type Judgement } from "./band";
 import { perShare, qualityFlags } from "./fairvalue";
-import { quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeQuote, type QuoteResult, type SellQuote } from "./jupiter";
+import { mergeSources, quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeQuote, type QuoteResult, type SellQuote } from "./jupiter";
+import { routesThrough, sameSideCount } from "./quoteSource";
 import { mintInfos, snapshotStore } from "./board";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { parsePool } from "./snapshot";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type LiquidityState, type TokenBalance } from "./onchain";
 import { QUOTE_CHECK_USD } from "./params";
 import { decideByQuote } from "./quoteCheck";
-import { WHY_DISAGREE, WHY_UNAVAILABLE } from "./quoteNotes";
-import type { Multiplier, QuoteCheck, Reference } from "./types";
+import { WHY_UNAVAILABLE } from "./quoteNotes";
+import type { Multiplier, QuoteCheck, QuoteSource, Reference } from "./types";
 
 export type PoolRow = {
   address: string;
@@ -53,8 +54,12 @@ export type TokenDetail = {
   mainLastTrade: string | null;
   /** プール価格での差（bps）。見積もりで置き換わる前の値 */
   poolDeviationBps: number | null;
-  /** 実際に取引できる価格（$1,000 の Sell・Buy の見積もり、1 株あたり）。取れなければ null */
-  executable: { sell: number | null; buy: number | null; mid: number | null; midDeviationBps: number | null } | null;
+  /** 見積もり（$1,000 の Sell・Buy、1 株あたり。RFQ を除く。約定を保証するものではない）。取れなければ null。source = 出どころ */
+  executable: { sell: number | null; buy: number | null; mid: number | null; midDeviationBps: number | null; source?: QuoteSource } | null;
+  /** 見積もりの経路に、一覧のプールと同じ DEX があるか。false のとき「This quote does not route through the pools listed below.」。言えないとき null */
+  listedRoute: boolean | null;
+  /** 判定が differ のとき: 約定の条件を通るプールのうち、一覧のプールと同じ側に範囲外の数（n of m）。無ければ null */
+  poolsSameSide: { n: number; m: number } | null;
   /** outside band のとき、見積もりでの確認の結果 */
   quoteCheck: QuoteCheck | null;
   multiplier: Multiplier | null;
@@ -141,6 +146,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   let sell1k: SellQuote | null = null;
   let sell10k: SellQuote | null = null;
   const notes: { sell1k: string | null; sell10k: string | null } = { sell1k: null, sell10k: null };
+  let sell1kSource: QuoteSource | undefined;
   if (info && m && main?.price) {
     for (const usd of [1000, 10_000]) {
       // 全体の上限（Busy）などで取れなくても、詳細ページ全体は落とさず、この行だけ Quote unavailable にする
@@ -148,6 +154,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
       const q = r.out === null ? null : summarizeQuote(usd, r.out, main.price, info.decimals, m, ref?.price ?? null);
       if (usd === 1000) {
         sell1k = q;
+        sell1kSource = r.source;
         notes.sell1k = r.reason;
       } else {
         sell10k = q;
@@ -163,20 +170,20 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     const buy = rb.out === null ? null : summarizeBuy(QUOTE_CHECK_USD, rb.out, info.decimals, m, null).pricePerShare;
     const sell = sell1k?.receivedPerShare ?? null;
     const mid = sell !== null && buy !== null ? (sell + buy) / 2 : null;
-    executable = { sell, buy, mid, midDeviationBps: mid !== null && ref ? (mid / ref.price - 1) * 1e4 : null };
+    executable = { sell, buy, mid, midDeviationBps: mid !== null && ref ? (mid / ref.price - 1) * 1e4 : null, source: mergeSources(sell1kSource, rb.source) };
   }
   let shown = judgement;
   let shownDev = dev;
   let quoteCheck: QuoteCheck | null = null;
   if (judgement?.verdict === "outside band" && dev !== null && ref && judgement.bandBps !== null) {
-    quoteCheck = decideByQuote(dev, judgement.bandBps, ref.price, executable?.sell ?? null, executable?.buy ?? null);
-    if (quoteCheck.state === "in-line") {
-      shown = { ...judgement, verdict: "in band" };
-      shownDev = quoteCheck.midDeviationBps;
-    } else if (quoteCheck.state === "confirmed") shownDev = quoteCheck.midDeviationBps;
-    else if (quoteCheck.state === "disagree") shown = { ...judgement, verdict: "not comparable", why: WHY_DISAGREE };
+    quoteCheck = { ...decideByQuote(dev, judgement.bandBps, ref.price, executable?.sell ?? null, executable?.buy ?? null), source: executable?.source };
+    if (quoteCheck.state === "differ") shown = { ...judgement, verdict: "differ" }; // 一覧と同じ: プールと見積もりは別々の証拠。% はプールのまま
+    else if (quoteCheck.state === "confirmed") shownDev = quoteCheck.midDeviationBps;
     else if (quoteCheck.state === "unconfirmed") shown = { ...judgement, verdict: "not comparable", why: WHY_UNAVAILABLE };
   }
+  const mainRow = rows.find((r) => r.address === entry.poolAddress);
+  const listedRoute = executable ? routesThrough(mainRow?.dex ?? null, executable.source) : null;
+  const poolsSameSide = ref && judgement?.bandBps != null && dev !== null && shown?.verdict === "differ" ? sameSideCount(rows, ref.price, judgement.bandBps, dev) : null;
 
   return {
     ticker: entry.ticker,
@@ -193,6 +200,8 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     poolDeviationBps: dev,
     executable,
     quoteCheck,
+    listedRoute,
+    poolsSameSide,
     mainLastTrade: main?.lastTrade ?? null,
     multiplier: m,
     quotes: { sell1k, sell10k, notes },

@@ -24,6 +24,7 @@ const FILTERS: { id: Filter; key: Key }[] = [
   { id: "In line", key: "v.inline" },
   { id: "Premium", key: "v.premium" },
   { id: "Discount", key: "v.discount" },
+  { id: "Differ", key: "v.differShort" },
   { id: "Not comparable", key: "v.na" },
 ];
 
@@ -39,7 +40,6 @@ function Flags({ r, t }: { r: BoardRow; t: T["t"] }) {
       {!nc && r.liquidityState === "empty" && <span className="badge alert" title={t("flag.empty.tip")}>{t("flag.empty")}</span>}
       {!nc && r.thin && r.liquidityState !== "empty" && <span className="badge" title={t("flag.thin.tip")}>{t("flag.thin")}</span>}
       {!nc && r.old && <span className="badge" title={t("flag.stale.tip")}>{t("flag.stale")}</span>}
-      {r.stalePoolPrice && <span className="badge" title={t("q.inLineNote")}>{t("flag.stalePool")}</span>}
       {r.unreliable && <span className="badge alert" title={t("flag.unreliable.tip")}>{t("flag.unreliable")}</span>}
     </>
   );
@@ -52,7 +52,7 @@ function rowNote(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | null {
     if (r.why === "reference temporarily unavailable") return d(r.why);
     return r.thinPool ? t("board.lowLiq") : d(r.why);
   }
-  if (r.quote?.state === "in-line" && r.poolDeviationBps != null) return t("board.note.quote", { p: pct(r.poolDeviationBps) });
+  if (labelOf(r) === "Differ" && r.poolDeviationBps != null) return t("board.note.differ", { n: pctAbs(r.poolDeviationBps) });
   const m = r.multiplier?.effective;
   if (m && (m >= 1.05 || m <= 0.95) && r.reference && r.rawDeviationBps !== null) {
     return t(r.rawDeviationBps >= 0 ? "board.note.higher" : "board.note.lower", { n: pctAbs(r.rawDeviationBps) });
@@ -63,14 +63,14 @@ function rowNote(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | null {
 function VerdictCell({ r, tt }: { r: BoardRow; tt: T }) {
   const { t, d } = tt;
   const label = labelOf(r);
-  const checked = r.quote?.state === "confirmed" || r.quote?.state === "in-line";
+  const checked = r.quote?.state === "confirmed";
   const note = rowNote(r, tt);
   return (
     <span className="verdict" title={label === "Not comparable" ? d(r.why) : undefined}>
       <VerdictChip label={label} checked={checked} checking={isChecking(r)} />
       {r.refLagging && <span className="badge" title={t("lag.chip.tip")}>{t("lag.chip")}</span>}
-      {checked && quoteAgeMin(r) === null && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{t("q.checked")}</span>}
-      {checked && quoteAgeMin(r) !== null && <span className="badge" title={r.quote?.state === "in-line" ? t("q.inLineNote") : t("q.checked.tip")}>{quoteAgeMin(r) === 0 ? t("q.ageNow") : t("q.age", { n: quoteAgeMin(r) as number })}</span>}
+      {checked && quoteAgeMin(r) === null && <span className="badge" title={t("q.checked.tip")}>{t("q.checked")}</span>}
+      {checked && quoteAgeMin(r) !== null && <span className="badge" title={t("q.checked.tip")}>{quoteAgeMin(r) === 0 ? t("q.ageNow") : t("q.age", { n: quoteAgeMin(r) as number })}</span>}
       {note && <span className="rownote">{note}</span>}
     </span>
   );
@@ -80,7 +80,9 @@ function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
   const nc = labelOf(r) === "Not comparable";
   const a = bandAria(r.deviationBps, r.bandBps);
   const inside = labelOf(r) === "In line";
-  return <WithinBand hollow={isChecking(r)} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
+  // Differ: 点を 2 つ（プール = 塗り、見積もり = 中抜き）
+  const quoteDev = labelOf(r) === "Differ" ? (r.quote?.midDeviationBps ?? null) : null;
+  return <WithinBand hollow={isChecking(r)} quoteDeviationBps={quoteDev} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
 }
 
 function PerShare({ r, t }: { r: BoardRow; t: T["t"] }) {
@@ -89,9 +91,17 @@ function PerShare({ r, t }: { r: BoardRow; t: T["t"] }) {
   return <span className={labelOf(r) === "Not comparable" ? "price-dim" : undefined}>{usd(r.perShare)}</span>;
 }
 
-function VsCell({ r }: { r: BoardRow }) {
+function VsCell({ r, t }: { r: BoardRow; t: T["t"] }) {
   const { premium } = gapCells(r);
   if (labelOf(r) === "Not comparable") return <span className="dim">—</span>;
+  if (labelOf(r) === "Differ") {
+    // プールと見積もりの両方を出す（どちらにも丸めない）
+    return (
+      <span className="differ-pct">
+        <span>{t("board.differ.pool", { p: pct(r.deviationBps) })}</span> <span>{t("board.differ.quote", { q: pct(r.quote?.midDeviationBps ?? null) })}</span>
+      </span>
+    );
+  }
   return (
     <span className={isChecking(r) ? "dim-pct" : undefined}>
       <span>{premium}</span> <span className="dim">{pctRange(r.bandBps)}</span>
@@ -107,7 +117,7 @@ function Row({ r, tt }: { r: BoardRow; tt: T }) {
       <td><TokenCell ticker={r.ticker} name={r.name} mint={r.mint} poolAddress={r.poolAddress} /><Flags r={r} t={t} /></td>
       <td><PerShare r={r} t={t} /></td>
       <td>{r.reference ? usd(r.reference.price) : <span className="dim">{r.why === "reference temporarily unavailable" ? t("board.unavail") : t("board.noRef")}</span>}</td>
-      <td><VsCell r={r} /></td>
+      <td><VsCell r={r} t={t} /></td>
       <td><Within r={r} t={t} /></td>
       <td className="left"><VerdictCell r={r} tt={tt} /></td>
       <td><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} block /></td>
@@ -159,7 +169,7 @@ function Cards({ rows, tt }: { rows: BoardRow[]; tt: T }) {
           </div>
           <div className="line"><span>{t("board.col.perShare")}</span><b><PerShare r={r} t={t} /></b></div>
           <div className="line"><span>{t("board.col.ref")}</span><b>{r.reference ? usd(r.reference.price) : "—"}</b></div>
-          <div className="line"><span>{t("board.col.vs")}</span><b><VsCell r={r} /></b></div>
+          <div className="line"><span>{t("board.col.vs")}</span><b><VsCell r={r} t={t} /></b></div>
           <div className="line"><span>{t("board.col.within")}</span><Within r={r} t={t} /></div>
           <div className="line"><span>{t("board.col.liq")}</span><b><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} /></b></div>
           <div className="line"><span>{t("board.col.check")}</span><Link href={`/check?token=${encodeURIComponent(r.ticker)}`}>{t("board.check")}</Link></div>
@@ -251,7 +261,7 @@ export default function Page() {
     const needle = q.trim().toLowerCase();
     return ordered(board.rows).filter((r) => (filter === "all" || (filter === "checking" ? isChecking(r) : !isChecking(r) && labelOf(r) === filter)) && (!needle || r.ticker.toLowerCase().includes(needle) || (r.name ?? "").toLowerCase().includes(needle)));
   }, [board, filter, q]);
-  const count = (id: Filter) => (!sum ? 0 : id === "all" ? sum.total : id === "checking" ? sum.checking : id === "In line" ? sum.inLine : id === "Premium" ? sum.premium : id === "Discount" ? sum.discount : sum.notComparable);
+  const count = (id: Filter) => (!sum ? 0 : id === "all" ? sum.total : id === "checking" ? sum.checking : id === "In line" ? sum.inLine : id === "Premium" ? sum.premium : id === "Discount" ? sum.discount : id === "Differ" ? sum.differ : sum.notComparable);
   const ex = board ? introParts(board.rows) : null;
   return (
     <main>

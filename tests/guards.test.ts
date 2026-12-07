@@ -72,7 +72,7 @@ describe("Not comparable の行は % を出さない", () => {
     const s = splitRows(rows);
     expect(s.comparable.map((r) => r.ticker)).toEqual(["A", "B", "C"]);
     expect(s.notComparable.map((r) => r.ticker)).toEqual(["D", "E"]);
-    expect(summarize(rows)).toEqual({ total: 5, premium: 1, discount: 1, inLine: 1, notComparable: 2 });
+    expect(summarize(rows)).toEqual({ total: 5, premium: 1, discount: 1, inLine: 1, differ: 0, notComparable: 2 });
   });
 });
 
