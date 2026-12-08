@@ -2,7 +2,7 @@ import { THRESHOLDS } from "@/lib/checks";
 import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
 import { pctAbs } from "@/lib/format";
 import { GLOBAL_LIMITS } from "@/lib/limits";
-import { POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS } from "@/lib/params";
+import { HISTORY_KEEP_SEC, HISTORY_NEAR_SEC, MAX_BAND_BPS, POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS } from "@/lib/params";
 import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_BAND_BPS, MIN_RESERVE_USD, MIN_TRADES_H1, LAG_MIN_TOKENS, QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD, UNRELIABLE_GAP } from "@/lib/params";
 
 const k = (n: number) => `$${n.toLocaleString("en-US")}`;
@@ -30,14 +30,22 @@ export function MethodJa() {
         参照価格は、直近 {REF_FRESH_MIN} 分に約定のあった無期限先物のうち、出来高の多い {REF_TOP_N} 市場の中央値です。CoinGecko は先物の各行を約 10 分ごとに更新するため、参照価格は最大で約 10 分古くなります（価格の古さ = それらの市場が最後に約定してからの秒数の中央値）。
       </p>
       <p>
-        信頼幅 = max({pctAbs(MIN_BAND_BPS)}、その {REF_TOP_N} 市場の間の差) + 価格の古さ（5 分・15 分・30 分）のあいだにプール自身の価格が動く分。プールの最後の約定が 5 分より前なら、同じ分を加えます。
+        信頼幅 = max({pctAbs(MIN_BAND_BPS)}、その {REF_TOP_N} 市場の間の差) + 参照の時刻の前後の価格の標本のあいだで、プール価格が動いた幅（時刻を合わせるときの不確かさ）。上限は {pctAbs(MAX_BAND_BPS)} で、これを超えると比較不可（相場の動きが速すぎる）になります。
+      </p>
+
+      <h2>同じ時刻で比べる</h2>
+      <p>
+        参照価格は約 10 分古いので、「いま」のプール価格と比べると、存在しない乖離が出ます（寄り付きやニュースで、株が 10 分で 3% 動くと、トークンも一緒に動くため）。TruePeg は各プールの 1 株あたり価格を直近 {HISTORY_KEEP_SEC / 60} 分ぶん持ち、参照価格を<strong>参照の時刻</strong>（いま − 価格の古さ）のプール価格と比べます（前後 2 つの標本のあいだは線形に補い、無ければ {HISTORY_NEAR_SEC / 60} 分以内でいちばん近い標本を使います）。表示する差は、この同じ時刻の差です。Pool quote・経路の見積もり（いまの値）は、同じ比率（Sell × 参照の時刻のプール価格 ÷ 見積もりを取った時刻のプール価格）で参照の時刻に引き戻して使うので、その後のプール自身の値動きは乖離に数えません。画面には「HH:MM UTC の時点で比較」と出ます。
+      </p>
+      <p>
+        再起動の直後は価格の履歴がまだ無く（約 10〜15 分）、行は<strong>Warming up（準備中）</strong>になり、判定を出しません。いまのプール価格との比較には戻しません。
       </p>
 
       <h2>判定</h2>
       <ul>
         <li><strong>範囲内</strong>: 差が信頼幅より小さく、本物の差とは言えません。</li>
         <li><strong>割高 / 割安</strong>: <strong>割高は参照価格より高く売れること、割安は参照価格より安く買えること</strong>です（信頼幅を超えるとき）。最後の約定や、Sell と Buy の中央ではなく、$1,000 を実際に売る・買うといくらになるか（Pool quote。計算できないときは経路の見積もり）で決めます。手数料 1% のプールは、市場価格から 1% の中のどこにあっても、誰も利益を得られないためです。</li>
-        <li><strong>比較不可</strong>: 参照がない、価格の古さの影響が不明、流動性が低い（{k(THIN_RESERVE_USD)} 未満）、プールが空、または価格が古い（最後の約定が {LAST_TRADE_MAX_MIN} 分より前、または直近 1 時間の約定が {MIN_TRADES_H1} 件未満）。これらは何も推定せず、割高 / 割安と倍率を無視した場合の値も表示しません。</li>
+        <li><strong>比較不可</strong>: 参照がない、準備中（価格の履歴がまだ無い）、相場の動きが速すぎる（信頼幅が {pctAbs(MAX_BAND_BPS)} 超）、流動性が低い（{k(THIN_RESERVE_USD)} 未満）、プールが空、または価格が古い（最後の約定が {LAST_TRADE_MAX_MIN} 分より前、または直近 1 時間の約定が {MIN_TRADES_H1} 件未満）。これらは何も推定せず、割高 / 割安と倍率を無視した場合の値も表示しません。</li>
       </ul>
       <p>
         <strong>プール価格が不確か</strong>: プールの 1 株あたりの価格が参照価格から {Math.round(UNRELIABLE_GAP * 100)}% 以上離れているときに表示します。プールが空か、価格が古い可能性が高く、価格は薄い色で表示します。

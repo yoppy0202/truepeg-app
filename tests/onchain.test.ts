@@ -80,7 +80,7 @@ describe("RPC の応答の読み取り", () => {
 
 describe("Empty pool は Not comparable（Stale price より優先して理由に出す）", () => {
   const ref: Reference = { price: 100, min: 100, max: 100, bandBps: MIN_BAND_BPS, ageSec: 300, markets: [], components: [], nFresh: 5 };
-  const base = { deviationBps: 5, reference: ref, changes: { m5: 0, m15: 0, m30: 0, h1: 0 }, lastTrade: "5m" as const, thin: true, old: true };
+  const base = { deviationBps: 5, reference: ref, sameTime: { deviationBps: 5, spreadBps: 0 }, thin: true, old: true };
   it("empty と stale が同時でも、理由は empty pool", () => {
     const j = judge({ ...base, empty: true });
     expect(j.verdict).toBe("not comparable");
@@ -95,10 +95,11 @@ describe("confidence の下限", () => {
   });
   it("META −0.11%・MCDx +0.12% の型（下限 0.10% だと外れ、0.20% なら In line）", () => {
     const mk = (band: number): Reference => ({ price: 100, min: 100, max: 100, bandBps: band, ageSec: 0, markets: [], components: [], nFresh: 5 });
-    const i = { reference: mk(MIN_BAND_BPS), changes: { m5: 0, m15: 0, m30: 0, h1: 0 }, lastTrade: "5m" as const, thin: false, old: false };
-    expect(judge({ ...i, deviationBps: -11 }).verdict).toBe("in band");
-    expect(judge({ ...i, deviationBps: 12 }).verdict).toBe("in band");
-    expect(judge({ ...i, deviationBps: 21 }).verdict).toBe("outside band");
-    expect(judge({ ...i, reference: mk(10), deviationBps: -11 }).verdict).toBe("outside band");
+    const i = { reference: mk(MIN_BAND_BPS), deviationBps: 0, thin: false, old: false };
+    const at = (d: number) => ({ sameTime: { deviationBps: d, spreadBps: 0 } });
+    expect(judge({ ...i, ...at(-11) }).verdict).toBe("in band");
+    expect(judge({ ...i, ...at(12) }).verdict).toBe("in band");
+    expect(judge({ ...i, ...at(21) }).verdict).toBe("outside band");
+    expect(judge({ ...i, reference: mk(10), ...at(-11) }).verdict).toBe("outside band");
   });
 });

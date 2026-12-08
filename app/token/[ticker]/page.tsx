@@ -56,14 +56,19 @@ function PoolQuoteCard({ d, tt }: { d: TokenDetail; tt: TT }) {
   const k = t("tok.card.pq");
   if (!pq || pq.state === "pending") return <Stat k={k} v="—" n={t("tok.card.pq.pending")} />;
   if (pq.state === "unavailable") {
-    const n = pq.kind === "unsupported-dex" ? t("tok.card.pq.unsupported") : pq.kind === "unsupported-token" ? t("tok.card.pq.token") : t("tok.card.pq.failed");
+    // 計算できない理由（応答のまま）を出す: 「Pool quote unavailable: …」。DEX・トークンの種類で決まる理由は専用の文
+    const dex = pq.kind === "unsupported-dex" ? /\(([^)]+)\)$/.exec(pq.why ?? "")?.[1] : undefined;
+    const n = pq.kind === "unsupported-dex" ? `${t("tok.card.pq.unsupported")}${dex ? ` (${dex})` : ""}` : pq.kind === "unsupported-token" ? t("tok.card.pq.token") : pq.why ? t("tok.card.pq.why", { why: tt.d(pq.why) }) : t("tok.card.pq.failed");
     return <Stat k={k} v="—" n={n} />;
   }
+  // 引き戻す前の値（そのとき実際に売れた・買えた値段）をドルで出す。% の判定は参照の時刻に引き戻した値
+  const sell = pq.raw?.sellPerShare ?? pq.sellPerShare;
+  const buy = pq.raw?.buyPerShare ?? pq.buyPerShare;
   return (
     <Stat
       k={k}
-      v={`${usd(pq.sellPerShare)}–${usd(pq.buyPerShare)}`}
-      n={t("tok.card.pq.n", { sell: usd(pq.sellPerShare), buy: usd(pq.buyPerShare), fee: pctAbs((pq.feeRate ?? 0) * 1e4) })}
+      v={`${usd(sell)}–${usd(buy)}`}
+      n={t("tok.card.pq.n", { sell: usd(sell), buy: usd(buy), fee: pctAbs((pq.feeRate ?? 0) * 1e4) })}
       title={pq.midDeviationBps != null ? pct(pq.midDeviationBps) : undefined}
     />
   );
@@ -129,8 +134,9 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
   const fee = d.poolQuote?.state === "ok" && d.poolQuote.feeRate != null ? pctAbs(d.poolQuote.feeRate * 1e4) : "—";
   const onchainLine = d.onchain
     ? [
-        d.onchainNote === "between" ? t("tok.band.onchainInline") : (d.deviationBps ?? 0) > 0 ? t("tok.band.onchainPremium") : t("tok.band.onchainDiscount"),
+        d.judgement?.verdict === "in band" ? t("tok.band.onchainInline") : (d.deviationBps ?? 0) > 0 ? t("tok.band.onchainPremium") : t("tok.band.onchainDiscount"),
         d.onchainNote === "between" ? t("pq.note.between", { fee }) : null,
+        d.onchainNote === "within" ? t("pq.note.within") : null,
         d.onchainNote === "routed-closer" ? t("pq.note.routedCloser") : null,
       ].filter(Boolean).join(" ")
     : null;
@@ -169,7 +175,6 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
             x: d.judgement.exchangeBps === null ? "—" : pctRange(d.judgement.exchangeBps),
             t: d.judgement.timeBps === null ? t("tok.unknown") : pctRange(d.judgement.timeBps),
             age: ageLabel(d.reference?.ageSec),
-            last: tt.d(lastTradeLabel(d.mainLastTrade as never)),
           })}
         </p>
       )}
@@ -246,6 +251,10 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             )}
             {" · "}{t("common.updated", { t: hhmm(d.asOf) })}{d.stale && ` ${t("tok.refreshFailed")}`}
           </p>
+          {d.comparedAt !== null && ref && (
+            <p className="notes" data-testid="compared-at">{t("common.comparedAt", { t: hhmm(d.comparedAt), n: Math.max(0, Math.round((d.asOf - d.comparedAt) / 60)) })}</p>
+          )}
+          {d.judgement?.verdict === "not comparable" && d.judgement.why && <p className="warn">{tr(d.judgement.why)}</p>}
 
           {d.refUnavailable ? (
             <p className="warn">{t("tok.noVerdict")}</p>
@@ -257,6 +266,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
                   k={t("tok.card.poolPrice")}
                   v={poolPriceShown !== null ? usd(poolPriceShown) : "—"}
                   n={t("tok.card.pool.n", { p: d.poolDeviationBps !== null ? pct(d.poolDeviationBps) : d.deviationBps !== null ? pct(d.deviationBps) : "—", t: tr(lastTradeLabel(d.mainLastTrade as never)) })}
+                  title={d.comparedAt !== null ? t("tok.card.pool.at", { t: hhmm(d.comparedAt) }) : undefined}
                 />
                 <PoolQuoteCard d={d} tt={tt} />
                 <Stat

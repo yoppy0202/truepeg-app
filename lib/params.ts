@@ -49,6 +49,15 @@ export const WARM_STALE_SEC = 300;
 export const REF_FRESH_MIN = 15;
 export const REF_TOP_N = 5;
 
+/** 同じ時刻で比べる（指示 27）: プール価格の履歴を持つ長さ（秒）。参照の時刻より前の点を引くには、参照の古さ（約 10 分）+ 余裕が要る */
+export const HISTORY_KEEP_SEC = 30 * 60;
+/** 参照の時刻の前後これ以内（秒）に点があれば、いちばん近い点を使う */
+export const HISTORY_NEAR_SEC = 3 * 60;
+/** 参照の時刻を挟む 2 点の間隔がこれ以内（秒）なら、線形に補う（/api/warm だけの無人のとき、点は約 5 分おき） */
+export const HISTORY_BRACKET_MAX_SEC = 10 * 60;
+/** 信頼幅（取引所間の差 + 時刻のずれの不確かさ）がこれを超えたら Not comparable（fast market）。内部単位 1/100 % = 3% */
+export const MAX_BAND_BPS = 300;
+
 /** Check a trade のしきい値（画面の注記・/method にそのまま書く） */
 export const THRESHOLDS = {
   liquidityOk: 500_000,

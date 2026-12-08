@@ -1,7 +1,7 @@
 // 言語の決定と翻訳。サーバー・ブラウザのどちらからも読める（React に依存しない）。
 import { en, type Dict, type Key } from "./en";
 import { ja } from "./ja";
-import { dynJa } from "./dyn";
+import { EN_EXPAND, dynJa } from "./dyn";
 
 export type Lang = "en" | "ja";
 export const LANG_KEY = "truepeg-lang";
@@ -26,7 +26,7 @@ export function translate(lang: Lang, key: Key, vars?: Record<string, string | n
 /** API やサーバー側の関数が作る英語の固定文（チェックの項目名・理由・市場の状態など）。日本語に無い文は英語のまま出す */
 export function dynamic(lang: Lang, text: string | null | undefined): string {
   if (text == null) return "";
-  if (lang === "en") return text;
+  if (lang === "en") return EN_EXPAND[text] ?? text;
   return dynJa(text);
 }
 

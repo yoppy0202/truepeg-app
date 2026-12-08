@@ -14,6 +14,7 @@ import {
 import { getFlow } from "./flow";
 import { quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeSell, type SizeQuote } from "./jupiter";
 import { getPoolQuote } from "./poolQuote";
+import { isSidesNote } from "./poolQuoteVerdict";
 import type { BoardRow } from "./types";
 
 export type Side = "sell" | "buy";
@@ -42,7 +43,7 @@ export type CheckBase = {
   quoteDeviationBps: number | null;
   /** 判定が Pool quote（プールの状態から計算）で決まった（チップの横に「onchain」と注記） */
   onchain: boolean;
-  onchainNote?: "routed-closer" | "between";
+  onchainNote?: "routed-closer" | "between" | "within";
   /** onchain の In line の行（between）で出す、Pool quote の Sell・Buy と参照の差（bps）とプールの手数料 */
   poolSides?: { sellBps: number; buyBps: number; feeRate: number | null } | null;
   /** 信頼区間の幅（内部単位 1/100 %）。参照が無ければ null */
@@ -103,7 +104,7 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
     onchain: !!row.onchain,
     onchainNote: row.onchainNote,
     poolSides:
-      row.onchainNote === "between" && row.poolQuote?.state === "ok" && row.reference && row.poolQuote.sellPerShare && row.poolQuote.buyPerShare
+      isSidesNote(row.onchainNote) && row.poolQuote?.state === "ok" && row.reference && row.poolQuote.sellPerShare && row.poolQuote.buyPerShare
         ? { sellBps: (row.poolQuote.sellPerShare / row.reference.price - 1) * 1e4, buyBps: (row.poolQuote.buyPerShare / row.reference.price - 1) * 1e4, feeRate: row.poolQuote.feeRate ?? null }
         : null,
     bandBps: row.bandBps,

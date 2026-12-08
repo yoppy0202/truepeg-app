@@ -58,6 +58,8 @@ export type QuoteCheck = {
   ageSec?: number;
   /** 見積もりの出どころ（Sell と Buy の合算）。取れていれば */
   source?: QuoteSource;
+  /** 引き戻す前の値（指示 27）。sellPerShare 等は参照の時刻に引き戻した値 */
+  raw?: { sellPerShare: number | null; buyPerShare: number | null };
 };
 
 /** 「いまの価格から ±x% 動かすのに要る額」の片側。usd = 手数料込みの入力（USD）。atLeast = 読んだ範囲では届かなかった（more than）、ends = その方向の流動性が尽きた */
@@ -81,6 +83,8 @@ export type PoolQuoteView = {
   accountsRead?: number;
   /** 計算してからの経過（秒） */
   ageSec?: number;
+  /** 引き戻す前の値（そのとき実際に売れた・買えた値段。ドルの表示用）。sellPerShare・buyPerShare・midPerShare は参照の時刻に引き戻した値（指示 27: × p_ref ÷ p(計算した時刻)）。引き戻していないときは未設定 */
+  raw?: { sellPerShare: number; buyPerShare: number; midPerShare: number };
   depth?: DepthRow[];
   /** ±1% 以内の額（Sell 側と Buy 側の小さいほう）。atLeast = 読んだ範囲では届かなかった（more than） */
   within1pct?: { usd: number; atLeast: boolean };
@@ -141,12 +145,15 @@ export type BoardRow = {
   poolDeviationBps?: number | null;
   /** 同じ回に同じ向きの quote-checked が LAG_MIN_TOKENS 銘柄以上: 参照価格が遅れているだけかもしれない（表示だけ。判定は変えない） */
   refLagging?: boolean;
+  /** 参照と同じ時刻（unix 秒 = スナップショットの時刻 − 参照の古さ）と、その時刻のプール価格（1 株あたり）。履歴が足りないとき（Warming up）は null */
+  comparedAt?: number | null;
+  poolAtRefPerShare?: number | null;
   /** Pool quote（Raydium CLMM の行だけ）。範囲外の行で計算する */
   poolQuote?: PoolQuoteView | null;
   /** 判定が Pool quote（onchain）で決まった行。チップに「onchain」の印 */
   onchain?: boolean;
   /** onchain の行の注記: routed-closer = 経路の見積もりの同じ側が範囲内（確約ではない）/ between = 参照価格は、このプールの売値と買値の間にある（In line。プールの手数料の幅） */
-  onchainNote?: "routed-closer" | "between";
+  onchainNote?: "routed-closer" | "between" | "within";
 };
 
 export type Board = {
@@ -163,6 +170,8 @@ export type Board = {
   warnings: string[];
   /** 参照価格が遅れているかもしれない注意（無ければ未設定）。ageMin = 該当行の参照の古さの中央値（分） */
   lag?: { ageMin: number };
+  /** 同じ時刻で比べた時刻（unix 秒）と、その時刻が何分前か（行の参照の古さの中央値）。比べられた行が無ければ未設定 */
+  comparedAt?: { atSec: number; agoMin: number };
   /** 今日（UTC）の CoinGecko 呼び出し回数と上限 */
   cgCalls: { today: number; limit: number };
 };

@@ -1,8 +1,9 @@
 // 画面の用語と 1 行の説明。ツールチップと /glossary は同じ文を使う（正本: WORDING_truepeg_v1.md）。
 export const GLOSSARY = [
   ["Price per share", "Pool price divided by the token's multiplier, so it is comparable with one share of the stock."],
-  ["Reference price", "Median of the five most-traded perpetual futures for this stock. The ± range (confidence) covers differences between venues and how old the quotes are."],
-  ["Confidence", "The ± range around the reference price. It covers differences between venues and how old the quotes are."],
+  ["Reference price", "Median of the five most-traded perpetual futures for this stock. The ± range (confidence) covers differences between venues and how far the pool price moved around the time of the futures quote."],
+  ["Confidence", "The ± range around the reference price. It covers differences between venues and how far the pool price moved around the time of the futures quote."],
+  ["Compared at", "The futures reference is about 10 minutes old, so TruePeg compares it with the pool price from the same moment (the time of the latest futures reference), not with the pool price now. The pool's own movement since then is not counted as a gap. Right after a restart there is no price history yet, and the rows say Warming up."],
   ["Pool price", "The price of the pool's last trade (per token). A pool with a large fee, such as 1%, can sit anywhere within the fee's width of the market price without anyone profiting from it, so the pool price alone does not decide a verdict."],
   ["Premium / Discount", "Premium: you could sell above the reference price. Discount: you could buy below the reference price. Decided by the Sell and Buy prices of a Pool quote (or, if none can be computed, a routed quote), not by the last trade and not by the midpoint of Sell and Buy."],
   ["In line", "\"In line\" means the gap is smaller than the confidence range, so it may not be real."],
@@ -40,8 +41,9 @@ export type Term = (typeof GLOSSARY)[number][0];
  *  しきい値の数字は英語の文と同じ値（tests/docs.test.ts が lib/params.ts と突き合わせる） */
 export const GLOSSARY_JA: Record<Term, readonly [string, string]> = {
   "Price per share": ["1 株あたりの価格", "プールの価格を、そのトークンの倍率で割った値です。株 1 株と比べられます。"],
-  "Reference price": ["参照価格", "このトークンの元の株について、出来高の多い無期限先物 5 市場の中央値です。± の範囲（信頼幅）は、市場間の差と、価格の古さによる動きを含みます。"],
-  Confidence: ["信頼幅", "参照価格の前後の ± の範囲です。市場間の差と、価格の古さによる動きを含みます。"],
+  "Reference price": ["参照価格", "このトークンの元の株について、出来高の多い無期限先物 5 市場の中央値です。± の範囲（信頼幅）は、市場間の差と、先物の時刻の前後でプール価格が動いた幅を含みます。"],
+  Confidence: ["信頼幅", "参照価格の前後の ± の範囲です。市場間の差と、先物の時刻の前後でプール価格が動いた幅を含みます。"],
+  "Compared at": ["比較した時刻", "先物の参照価格は約 10 分前の値なので、TruePeg は「いまのプール価格」ではなく、同じ時刻（最新の先物の参照の時刻）のプール価格と比べます。その後のプール自身の値動きは、乖離に数えません。再起動の直後は価格の履歴がまだ無く、行は Warming up（準備中）になります。"],
   "Pool price": ["プール価格", "プールの最後の約定の価格（トークン 1 枚あたり）です。手数料の大きいプール（たとえば 1%）は、市場価格から手数料の幅の中のどこにあっても、誰も利益を得られないので、プール価格だけでは判定を決めません。"],
   "Premium / Discount": ["割高 / 割安", "割高は、参照価格より高く売れること。割安は、参照価格より安く買えることです。Pool quote（計算できないときは経路の見積もり）の Sell と Buy で決め、最後の約定や、Sell と Buy の中央では決めません。"],
   "In line": ["範囲内", "「範囲内」は、差が信頼幅より小さく、本物の差とは言えないことを表します。"],

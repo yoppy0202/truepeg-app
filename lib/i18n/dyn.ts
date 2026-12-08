@@ -23,7 +23,8 @@ export const EXACT: Record<string, string> = {
   "no reference": "参照なし",
   "reference temporarily unavailable": "参照価格を一時的に取得できません",
   "no pool price": "プール価格なし",
-  "time gap unknown": "価格の古さの影響が不明",
+  "warming up": "準備中: 同じ時刻のプール価格で比べるには、約 10 分ぶんの価格の履歴が要ります。",
+  "fast market: prices are moving too quickly to compare": "相場の動きが速すぎて、比べられません（参照の時刻の前後で、プール価格が大きく動いています）。",
   "few recent trades: the pool price may be out of date": "最近の約定が少なく、プール価格が古い可能性があります",
   "empty pool (onchain liquidity is under 10% of the displayed figure)": "プールが空（オンチェーンの流動性が、表示額の 10% 未満）",
   "thin pool (reserves under $50k)": "流動性が低い（$50k未満）",
@@ -85,6 +86,11 @@ const PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Solana RPC is unreachable \((.*)\): liquidity is shown as displayed and marked unverified$/, (m) => `Solana の RPC に接続できません（${m[1]}）。流動性は表示されている額のままで、未確認の印を付けています`],
   [/^Too many requests\. Try again in (\d+) seconds\.$/, (m) => `リクエストが多すぎます。${m[1]} 秒後にもう一度お試しください。`],
 ];
+
+/** 画面に出す英語の文に広げる理由の符号（サーバー側は短い符号で持つ）。ここに無い文はそのまま */
+export const EN_EXPAND: Record<string, string> = {
+  "warming up": "Warming up: comparing like-for-like needs about 10 minutes of price history.",
+};
 
 export function dynJa(text: string): string {
   const hit = EXACT[text];
