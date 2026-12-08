@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 
 const RPC = process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
-const CLMM = "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK";
+const CLMM = process.argv[3] === "--byreal" ? "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2" : "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const TICKERS = ["NVDAx", "QQQx", "CRCLx", "GOOGLx", "AMZNx"];
 const WINDOW = 8;
@@ -72,11 +72,17 @@ async function jup(extra, inM, outM, amount) {
 const RESTRICT = "&excludeRouters=jupiterz,dflow,okx&excludeDexes=Riptide,GoonFi+V2,BisonFi,ZeroFi,Scorch,Manifest,Denali,Hadron,Deriverse,Raydium,Whirlpool,Meteora+DLMM,Meteora+DAMM+v2,Byreal,Flint,Obric+V2,HumidiFi,SolFi,SolFi+V2,Tessera+V,Lifinity+V2,Orca+V2,Phoenix,Pancake+Swap";
 
 const boardPath = process.argv[2];
-if (!boardPath) throw new Error("usage: node scripts/capture_clmm_fixtures.mjs <board.json>");
+if (!boardPath) throw new Error("usage: node scripts/capture_clmm_fixtures.mjs <board.json> [--byreal <プールのアドレス>...]");
 const board = JSON.parse(fs.readFileSync(boardPath, "utf8"));
-const out = { capturedAt: new Date().toISOString(), program: CLMM, jupiterRestrict: RESTRICT, pools: [] };
-for (const tk of TICKERS) {
-  const row = board.rows.find((r) => r.ticker === tk);
+// 指示 28: --byreal のとき、Byreal（Raydium CLMM の派生。プログラム ID だけが違う）のプールを同じ形で取る。
+// 銘柄は board.json の行から、プールのアドレスは引数で指定する（ticker:プール）。Jupiter の制限は Byreal だけを残す
+const byreal = process.argv[3] === "--byreal";
+const RESTRICT_USED = byreal ? RESTRICT.replace(",Byreal", "") + ",Raydium+CLMM,PancakeSwap,BinaryFi" : RESTRICT;
+const targets = byreal ? process.argv.slice(4).map((x) => x.split(":")) : TICKERS.map((t) => [t, null]);
+const out = { capturedAt: new Date().toISOString(), program: CLMM, jupiterRestrict: RESTRICT_USED, pools: [] };
+for (const [tk, poolOverride] of targets) {
+  const row = { ...board.rows.find((r) => r.ticker === tk) };
+  if (poolOverride) row.poolAddress = poolOverride;
   const first = await getMultiple([row.poolAddress]);
   const d = Buffer.from(first.accounts[0].data, "base64");
   const spacing = d.readUInt16LE(235);
@@ -96,8 +102,8 @@ for (const tk of TICKERS) {
   const stockDec = stockIsToken0 ? dec[233] : dec[234];
   const sellRaw = Math.round((1000 / row.poolPrice) * 10 ** stockDec);
   const buyRaw = 1000 * 1e6;
-  const sell = await jup(RESTRICT, row.mint, USDC, sellRaw);
-  const buy = await jup(RESTRICT, USDC, row.mint, buyRaw);
+  const sell = await jup(RESTRICT_USED, row.mint, USDC, sellRaw);
+  const buy = await jup(RESTRICT_USED, USDC, row.mint, buyRaw);
   out.pools.push({
     ticker: tk,
     pool: row.poolAddress,
@@ -118,5 +124,5 @@ for (const tk of TICKERS) {
   console.log(tk, "slot", rest.slot, "arrays found", rest.accounts.slice(5).filter(Boolean).length, "/", starts.length, "ext", rest.accounts[4] ? "exists" : "none", "| jup", sell.outAmount, buy.outAmount, "feeBps", sell.feeBps, buy.feeBps, sell.labels.join(">"), "/", buy.labels.join(">"));
 }
 out.budget = budget;
-fs.writeFileSync("tests/fixtures/clmm_pools.json", JSON.stringify(out));
+fs.writeFileSync(byreal ? "tests/fixtures/byreal_pools.json" : "tests/fixtures/clmm_pools.json", JSON.stringify(out));
 console.log("budget", budget);
