@@ -3,7 +3,7 @@
 // 一覧の組み立て（スナップショットを取るたび）に 1 点ずつ足す。同じ時刻の点は足さない。
 import { HISTORY_BRACKET_MAX_SEC, HISTORY_KEEP_SEC, HISTORY_NEAR_SEC } from "./params";
 
-export type Sample = { t: number; price: number; /** この点を取ったときの有効な倍率。変わったら履歴を捨てる（倍率の変更で 1 株あたりの値が飛ぶため） */ mult: number };
+export type Sample = { t: number; price: number; /** この点を取ったときの有効な倍率。変わったら履歴を捨てる（倍率の変更で 1 株あたりの値が飛ぶため） */ mult: number; /** 対象のプール（アドレス）。替わったら履歴を捨てる */ pool?: string };
 
 export type AtTime = {
   /** 指定した時刻のプール価格（1 株あたり）。前後の点があれば線形に補った値 */
@@ -18,13 +18,15 @@ export class PriceHistory {
   private map = new Map<string, Sample[]>();
 
   /** 点を足す。同じ（または古い）時刻の点は足さない。倍率が前の点と違えば、その銘柄の履歴を捨ててから足す。古い点は捨てる */
-  record(ticker: string, t: number, price: number, mult: number): void {
+  record(ticker: string, t: number, price: number, mult: number, pool?: string): void {
     if (!(price > 0) || !Number.isFinite(t)) return;
     let xs = this.map.get(ticker) ?? [];
     const last = xs[xs.length - 1];
-    if (last && t <= last.t) return;
-    if (last && last.mult !== mult) xs = [];
-    xs.push({ t, price, mult });
+    // 対象のプールが替わったら（夜間に別の DEX へ切り替わるなど、指示 28）、別のプールの価格と混ぜない: 履歴を捨てて Warming up からやり直す
+    if (last && pool !== undefined && last.pool !== undefined && last.pool !== pool) xs = [];
+    else if (last && t <= last.t) return;
+    if (xs.length && xs[xs.length - 1].mult !== mult) xs = [];
+    xs.push({ t, price, mult, pool });
     this.map.set(
       ticker,
       xs.filter((x) => x.t >= t - HISTORY_KEEP_SEC),

@@ -6,6 +6,7 @@ import { mergeSources, quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, s
 import { routesThrough, sameSideCount } from "./quoteSource";
 import { mintInfos, poolQuoteView, recordHistory, snapshotStore } from "./board";
 import { compareAtRef, priceHistory } from "./history";
+import { obsStore, sustainWith, type Sustain } from "./sustain";
 import { getPoolQuote, type PoolQuoteOutcome } from "./poolQuote";
 import { decideByPoolQuote, inlineNote, routedSideInBand } from "./poolQuoteVerdict";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
@@ -60,6 +61,8 @@ export type TokenDetail = {
   /** 参照と同じ時刻（unix 秒）と、その時刻のプール価格（1 株あたり）。履歴が足りないとき null（Warming up） */
   comparedAt: number | null;
   poolAtRefPerShare: number | null;
+  /** 範囲外のとき、続いているか（指示 28）。一覧が残した観測 + この画面の判定。watching = 10 分未満（Premium / Discount とは言わない） */
+  sustain: Sustain | null;
   /** 見積もり（$1,000 の Sell・Buy、1 株あたり。RFQ を除く。約定を保証するものではない）。取れなければ null。source = 出どころ */
   executable: { sell: number | null; buy: number | null; mid: number | null; midDeviationBps: number | null; source?: QuoteSource } | null;
   /** 見積もりの経路に、一覧のプールと同じ DEX があるか。false のとき「This quote does not route through the pools listed below.」。言えないとき null */
@@ -231,6 +234,12 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
       }
     }
   }
+  // 続いているか: 一覧が残した観測（同じプール）に、この画面の判定を足して数える。この画面は観測を記録しない（記録するのは一覧の組み立てだけ）
+  const store = obsStore();
+  const sustain =
+    shown?.verdict === "outside band" && same && shownDev !== null
+      ? sustainWith(store.list(entry.ticker), { t: same.atSec, state: "out", dir: shownDev > 0 ? 1 : -1, devBps: shownDev, bandBps: shown.bandBps, refPrice: ref?.price ?? null, poolAtRef: same.poolAtRef, sellBps: null, buyBps: null, why: null, pool: entry.poolAddress }, store.startedAt)
+      : null;
   const listedRoute = executable ? routesThrough(rows.map((r) => r.dex), executable.source) : null;
   const poolsSameSide = ref && judgement?.bandBps != null && dev !== null && shown?.verdict === "differ" ? sameSideCount(rows, ref.price, judgement.bandBps, dev) : null;
 
@@ -249,6 +258,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     poolDeviationBps: dev,
     comparedAt: same ? same.atSec : null,
     poolAtRefPerShare: same ? same.poolAtRef : null,
+    sustain,
     executable,
     quoteCheck,
     poolAddress: entry.poolAddress,

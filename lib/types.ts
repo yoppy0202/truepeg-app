@@ -1,4 +1,5 @@
 import type { TradeBucket, Verdict } from "./band";
+import type { Sustain } from "./sustain";
 
 export type Multiplier = {
   /** 有効な倍率（有効時刻を過ぎていれば newMultiplier、そうでなければ multiplier） */
@@ -148,6 +149,8 @@ export type BoardRow = {
   /** 参照と同じ時刻（unix 秒 = スナップショットの時刻 − 参照の古さ）と、その時刻のプール価格（1 株あたり）。履歴が足りないとき（Warming up）は null */
   comparedAt?: number | null;
   poolAtRefPerShare?: number | null;
+  /** 範囲外が続いているか（指示 28）。範囲外の行だけ付く。watching = 続いた時間が 10 分未満（Premium / Discount とは言わない）、sustained = 10 分以上（Premium / Discount） */
+  sustain?: Sustain | null;
   /** Pool quote（Raydium CLMM の行だけ）。範囲外の行で計算する */
   poolQuote?: PoolQuoteView | null;
   /** 判定が Pool quote（onchain）で決まった行。チップに「onchain」の印 */

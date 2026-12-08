@@ -11,7 +11,8 @@ import { SnapshotStore, asOfLabel, fetchSnapshot, type Snapshot } from "./snapsh
 import { effectiveMultiplier, fetchMintInfos, type MintInfo } from "./solana";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type TokenBalance } from "./onchain";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
-import { markLagging } from "./boardView";
+import { isChecking, markLagging } from "./boardView";
+import { ObsStore, obsStore, sustainOf, type Obs } from "./sustain";
 import { LAG_MIN_TOKENS } from "./params";
 import { knownUnsupported, lastPoolQuote, poolQuoteFailedFinal, schedulePoolQuotes, type PoolQuoteOutcome, type PoolQuoteTarget } from "./poolQuote";
 import { decideByPoolQuote, inlineNote, routedSideInBand } from "./poolQuoteVerdict";
@@ -51,7 +52,7 @@ export function recordHistory(entries: UniverseEntry[], snap: Snapshot, infos: M
     const m = infos.get(e.mint)?.multiplier ?? null;
     if (!p || p.price === null || (p.reserve !== null && p.reserve < MIN_RESERVE_USD) || !m) continue;
     const ps = perShare(p.price, m);
-    if (ps !== null) hist.record(e.ticker, snap.asOf, ps, m.effective);
+    if (ps !== null) hist.record(e.ticker, snap.asOf, ps, m.effective, e.poolAddress);
   }
 }
 
@@ -199,6 +200,33 @@ function onchainStep(r: BoardRow, c: ReturnType<typeof pullRouted> | undefined, 
   return true;
 }
 
+/** 観測を残し、範囲外の行が「続いているか」を判定する（指示 28）。Pool quote・経路の見積もりで決まったあとの最終の判定を記録する（確認中の行は記録しない）。
+ *  範囲外の行に sustain を付ける: watching = 参照の時刻で 10 分未満（Premium / Discount とは言わない）、sustained = 10 分以上 */
+export function applySustained(rows: BoardRow[], asOfSec: number, store: ObsStore = obsStore()): void {
+  for (const r of rows) {
+    if (isChecking(r)) continue;
+    const ref = r.reference?.price ?? null;
+    const bps = (v: number | null | undefined) => (ref && v ? (v / ref - 1) * 1e4 : null);
+    const pq = r.poolQuote?.state === "ok" ? r.poolQuote : null;
+    const out = r.verdict === "outside band" && r.deviationBps !== null;
+    const state: Obs["state"] = r.verdict === "in band" ? "in" : out ? "out" : "na";
+    store.record(r.ticker, {
+      t: r.comparedAt ?? asOfSec - (r.refAgeSec ?? 0),
+      state,
+      dir: out ? ((r.deviationBps as number) > 0 ? 1 : -1) : 0,
+      devBps: state === "na" ? null : r.deviationBps,
+      bandBps: r.bandBps,
+      refPrice: ref,
+      poolAtRef: r.poolAtRefPerShare ?? null,
+      sellBps: bps(pq?.sellPerShare),
+      buyBps: bps(pq?.buyPerShare),
+      why: state === "na" ? (r.verdict === "differ" ? "differ" : r.why) : null,
+      pool: r.poolAddress,
+    });
+    if (out) r.sustain = sustainOf(store.list(r.ticker), store.startedAt);
+  }
+}
+
 /** 一覧の上の帯に出す「同じ時刻」: 比べられた行の参照の時刻の中央値と、それが組の時刻の何分前か。比べられた行が無ければ null */
 export function comparedAtOf(rows: BoardRow[], asOfSec: number): { atSec: number; agoMin: number } | null {
   const xs = rows.filter((r) => typeof r.comparedAt === "number").map((r) => r.comparedAt as number).sort((a, b) => a - b);
@@ -293,6 +321,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
   });
 
   applyQuoteChecks(rows, infos, now, hist);
+  applySustained(rows, snap.asOf);
   const lag = markLagging(rows, LAG_MIN_TOKENS);
   const at = comparedAtOf(rows, snap.asOf);
 

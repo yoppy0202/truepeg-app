@@ -126,7 +126,7 @@ describe("recordHistory", () => {
     const h = new PriceHistory();
     recordHistory(entries, snap(T0, 200), infos(2), h);
     recordHistory(entries, snap(T0, 200), infos(2), h);
-    expect(h.samples("AAPLx")).toEqual([{ t: T0, price: 100, mult: 2 }]);
+    expect(h.samples("AAPLx")).toEqual([{ t: T0, price: 100, mult: 2, pool: "P1" }]);
   });
   it("価格が無い・残高 $10k 未満・倍率が読めない行は足さない", () => {
     const h = new PriceHistory();

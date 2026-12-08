@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { LevelChip, VerdictChip } from "@/app/chip";
 import { useT } from "@/app/i18n";
+import { SustainBadge, WatchNote } from "@/app/sustain";
 import { Term } from "@/app/tip";
 import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
 import { pct, pctAbs, pctRange, usd } from "@/lib/format";
@@ -309,6 +310,8 @@ export default function CheckPage() {
                   {usdSigned(mine.quote.costUsd)} · {t("chk.col.ref")} {usd(base.referencePrice)}{" "}
                   <span className="verdict">
                     <VerdictChip label={base.verdict} checked={base.onchain} />
+                    <SustainBadge s={base.sustain} />
+                    <WatchNote s={base.sustain} />
                     {base.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
                     {base.verdict === "Differ" ? (
                       <span>{t("board.differ.pool", { p: pct(base.deviationBps) })} · {t("board.differ.quote", { q: pct(base.quoteDeviationBps) })} ({pctRange(base.bandBps)})</span>
@@ -317,7 +320,7 @@ export default function CheckPage() {
                     ) : (
                       base.verdict !== "Not comparable" && (
                         <span>
-                          {base.onchain ? t(base.verdict === "Discount" ? "board.vs.buy" : "board.vs.sell", { p: pct(base.deviationBps) }) : pct(base.deviationBps)} ({pctRange(base.bandBps)})
+                          {base.onchain ? t(base.verdict === "Discount" || (base.verdict === "Watching" && (base.deviationBps ?? 0) < 0) ? "board.vs.buy" : "board.vs.sell", { p: pct(base.deviationBps) }) : pct(base.deviationBps)} ({pctRange(base.bandBps)})
                         </span>
                       )
                     )}
