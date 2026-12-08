@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { VerdictChip } from "@/app/chip";
+import { SustainBadge, WatchNote } from "@/app/sustain";
 import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { TokenCell } from "@/app/tokenCell";
@@ -25,12 +26,16 @@ const FILTERS: { id: Filter; key: Key }[] = [
   { id: "In line", key: "v.inline" },
   { id: "Premium", key: "v.premium" },
   { id: "Discount", key: "v.discount" },
+  { id: "Watching", key: "board.f.watching" },
   { id: "Differ", key: "v.differShort" },
   { id: "Not comparable", key: "v.na" },
 ];
 
-/** 一覧の並び: 比較できる行（In line・Premium・Discount）が先、Not comparable が後。順序は元のまま */
-const ordered = (rows: BoardRow[]) => [...rows.filter((r) => labelOf(r) !== "Not comparable"), ...rows.filter((r) => labelOf(r) === "Not comparable")];
+/** 一覧の並び（指示 28）: 続いているもの（Premium・Discount）→ Watching → それ以外の比較できる行 → Not comparable。同じ段の中は元の順序のまま */
+const RANK: Partial<Record<VerdictLabel, number>> = { Premium: 0, Discount: 0, Watching: 1, "Not comparable": 3 };
+const ordered = (rows: BoardRow[]) => [...rows].sort((a, b) => (RANK[labelOf(a)] ?? 2) - (RANK[labelOf(b)] ?? 2));
+/** 売り側の差で決める（Premium）か、買い側の差で決める（Discount）か。Watching は差の向きで決める */
+const isDown = (r: BoardRow) => labelOf(r) === "Discount" || (labelOf(r) === "Watching" && (r.deviationBps ?? 0) < 0);
 
 const lastShort = (b: BoardRow["poolLastTrade"]) => (b === "over1h" ? ">1h" : b ? `≤${b}` : "—");
 
@@ -69,10 +74,12 @@ function VerdictCell({ r, tt }: { r: BoardRow; tt: T }) {
   const { t, d } = tt;
   const label = labelOf(r);
   const checked = r.quote?.state === "confirmed" && !r.onchain;
-  const note = rowNote(r, tt);
+  const note = label === "Watching" ? null : rowNote(r, tt);
   return (
-    <span className="verdict" title={label === "Not comparable" ? d(r.why) : undefined}>
+    <span className="verdict" title={label === "Not comparable" ? d(r.why) : label === "Watching" ? t("watch.tip") : undefined}>
       <VerdictChip label={label} checked={checked || !!r.onchain} checking={isChecking(r)} />
+      <SustainBadge s={r.sustain} />
+      <WatchNote s={r.sustain} />
       {r.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
       {r.refLagging && <span className="badge" title={t("lag.chip.tip")}>{t("lag.chip")}</span>}
       {checked && quoteAgeMin(r) === null && <span className="badge" title={t("q.checked.tip")}>{t("q.checked")}</span>}
@@ -120,7 +127,7 @@ function VsCell({ r, t }: { r: BoardRow; t: T["t"] }) {
     }
     return (
       <span>
-        <span>{t(labelOf(r) === "Discount" ? "board.vs.buy" : "board.vs.sell", { p: pct(r.deviationBps) })}</span> <span className="dim">{pctRange(r.bandBps)}</span>
+        <span>{t(isDown(r) ? "board.vs.buy" : "board.vs.sell", { p: pct(r.deviationBps) })}</span> <span className="dim">{pctRange(r.bandBps)}</span>
       </span>
     );
   }
@@ -291,7 +298,7 @@ export default function Page() {
     const needle = q.trim().toLowerCase();
     return ordered(board.rows).filter((r) => (filter === "all" || (filter === "checking" ? isChecking(r) : !isChecking(r) && labelOf(r) === filter)) && (!needle || r.ticker.toLowerCase().includes(needle) || (r.name ?? "").toLowerCase().includes(needle)));
   }, [board, filter, q]);
-  const count = (id: Filter) => (!sum ? 0 : id === "all" ? sum.total : id === "checking" ? sum.checking : id === "In line" ? sum.inLine : id === "Premium" ? sum.premium : id === "Discount" ? sum.discount : id === "Differ" ? sum.differ : sum.notComparable);
+  const count = (id: Filter) => (!sum ? 0 : id === "all" ? sum.total : id === "checking" ? sum.checking : id === "In line" ? sum.inLine : id === "Premium" ? sum.premium : id === "Discount" ? sum.discount : id === "Watching" ? sum.watching : id === "Differ" ? sum.differ : sum.notComparable);
   const ex = board ? introParts(board.rows) : null;
   return (
     <main>

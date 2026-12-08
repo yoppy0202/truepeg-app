@@ -47,7 +47,7 @@ describe("指示 17-2: 見積もりの確認中は Premium / Discount を強く�
       row({ verdict: "not comparable", deviationBps: null }),
     ];
     expect(rows.map(isChecking)).toEqual([true, true, false, false, false]);
-    expect(summarizeChecking(rows)).toEqual({ total: 5, premium: 0, discount: 1, inLine: 1, differ: 0, notComparable: 1, checking: 2 });
+    expect(summarizeChecking(rows)).toEqual({ total: 5, premium: 0, discount: 1, watching: 0, inLine: 1, differ: 0, notComparable: 1, checking: 2 });
   });
   it("確認が終わった行（confirmed・in-line・unconfirmed）は今までどおり数える", () => {
     const rows = [row({ quote: { ...pending, state: "unconfirmed" } as never }), row({ deviationBps: 90, quote: { ...pending, state: "confirmed" } as never })];

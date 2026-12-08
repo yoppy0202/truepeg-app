@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { VerdictChip } from "@/app/chip";
+import { SustainBadge, WatchNote } from "@/app/sustain";
 import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { CopyAddress, PoolLink } from "@/app/poolLink";
@@ -215,7 +216,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
 
   const ref = d?.reference ?? null;
   const m = d?.multiplier ?? null;
-  const label = d?.judgement ? verdictLabel(d.judgement.verdict, d.deviationBps) : null;
+  const label = d?.judgement ? (d.sustain?.state === "watching" ? "Watching" : verdictLabel(d.judgement.verdict, d.deviationBps)) : null;
   const poolPriceShown = ref && d && d.poolDeviationBps !== null ? ref.price * (1 + d.poolDeviationBps / 1e4) : null;
   return (
     <main>
@@ -223,6 +224,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
         <h1 translate="no">{decodeURIComponent(ticker)}</h1>
         {d?.name && <span className="dim" translate="no">{d.name}</span>}
         {label && <VerdictChip label={label} checked={d?.quoteCheck?.state === "confirmed" || !!d?.onchain} />}
+        <SustainBadge s={d?.sustain} />
         {d?.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
         {d?.quoteCheck?.state === "unconfirmed" && <span className="badge" title={t("q.unconfirmed.tip")}>{t("q.unconfirmed")}</span>}
         <span className="spacer" />
@@ -254,6 +256,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
           {d.comparedAt !== null && ref && (
             <p className="notes" data-testid="compared-at">{t("common.comparedAt", { t: hhmm(d.comparedAt), n: Math.max(0, Math.round((d.asOf - d.comparedAt) / 60)) })}</p>
           )}
+          {d.sustain?.state === "watching" && <p className="notes"><WatchNote s={d.sustain} /></p>}
           {d.judgement?.verdict === "not comparable" && d.judgement.why && <p className="warn">{tr(d.judgement.why)}</p>}
 
           {d.refUnavailable ? (

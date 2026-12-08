@@ -2,7 +2,7 @@ import { THRESHOLDS } from "@/lib/checks";
 import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
 import { pctAbs } from "@/lib/format";
 import { GLOBAL_LIMITS } from "@/lib/limits";
-import { HISTORY_KEEP_SEC, HISTORY_NEAR_SEC, MAX_BAND_BPS, POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS } from "@/lib/params";
+import { HISTORY_KEEP_SEC, HISTORY_NEAR_SEC, MAX_BAND_BPS, OBS_MAX_POINTS, OBS_RESTART_NOTE_SEC, POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS, SUSTAIN_SEC } from "@/lib/params";
 import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_BAND_BPS, MIN_RESERVE_USD, MIN_TRADES_H1, LAG_MIN_TOKENS, QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD, UNRELIABLE_GAP } from "@/lib/params";
 
 const k = (n: number) => `$${n.toLocaleString("en-US")}`;
@@ -38,7 +38,11 @@ export function MethodJa() {
         参照価格は約 10 分古いので、「いま」のプール価格と比べると、存在しない乖離が出ます（寄り付きやニュースで、株が 10 分で 3% 動くと、トークンも一緒に動くため）。TruePeg は各プールの 1 株あたり価格を直近 {HISTORY_KEEP_SEC / 60} 分ぶん持ち、参照価格を<strong>参照の時刻</strong>（いま − 価格の古さ）のプール価格と比べます（前後 2 つの標本のあいだは線形に補い、無ければ {HISTORY_NEAR_SEC / 60} 分以内でいちばん近い標本を使います）。表示する差は、この同じ時刻の差です。Pool quote・経路の見積もり（いまの値）は、同じ比率（Sell × 参照の時刻のプール価格 ÷ 見積もりを取った時刻のプール価格）で参照の時刻に引き戻して使うので、その後のプール自身の値動きは乖離に数えません。画面には「HH:MM UTC の時点で比較」と出ます。
       </p>
       <p>
-        再起動の直後は価格の履歴がまだ無く（約 10〜15 分）、行は<strong>Warming up（準備中）</strong>になり、判定を出しません。いまのプール価格との比較には戻しません。
+        再起動の直後は価格の履歴がまだ無く（約 10〜15 分）、行は<strong>Warming up（準備中）</strong>になり、判定を出しません。いまのプール価格との比較には戻しません。銘柄のメインのプールが替わったとき（夜間に別の DEX へ切り替わるなど）も、その銘柄の履歴を捨てて Warming up からやり直すので、別のプールの価格が混ざることはありません。
+      </p>
+      <h2>続いている乖離だけを割高・割安と呼ぶ</h2>
+      <p>
+        TruePeg の参照価格は約 10 分古い値です。数分で消えるずれ（先物が先に動き、プールが遅れて追いつく）と、続いている乖離は、1 回の観測では見分けられません。そこで、同じ時刻の比較の結果を銘柄ごとにメモリに残し（直近 24 時間・1 銘柄 {OBS_MAX_POINTS} 点まで。再起動で消えます）、<strong>同じ向きの範囲外が、参照の時刻で {SUSTAIN_SEC / 60} 分以上続いたものだけを割高・割安として表示</strong>します（それだけ離れた 2 回以上の観測があり、その間に範囲内の観測が無いこと）。それまでは<strong>観察中（Watching）</strong>です: <em>HH:MM UTC から範囲外です（N 分）。{SUSTAIN_SEC / 60} 分続いたら、割高・割安として表示します。</em> 割高・割安の行には、続いている時間（「25 分継続」）が出ます。一度でも範囲内に戻ると数え直し、向きが変わったときも数え直しです。再起動のあとは 0 から数え直すので、「since」の時刻は実際の始まりより遅くなることがあります。最初の観測が起動から {OBS_RESTART_NOTE_SEC / 60} 分以内のときは、注記に「TruePeg の再起動後から」と添えます。観察中の行は、範囲内・割高・割安には数えません。一覧の「観察中」の絞り込みで見られます。
       </p>
 
       <h2>判定</h2>

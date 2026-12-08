@@ -90,7 +90,7 @@ export function judge(i: JudgeInput): Judgement {
 }
 
 /** 画面の判定の言葉。Premium / Discount は誤差の範囲（confidence）の外側のときだけ */
-export type VerdictLabel = "In line" | "Premium" | "Discount" | "Differ" | "Not comparable";
+export type VerdictLabel = "In line" | "Premium" | "Discount" | "Watching" | "Differ" | "Not comparable";
 export function verdictLabel(v: Verdict, deviationBps: number | null): VerdictLabel {
   if (v === "in band") return "In line";
   if (v === "differ") return "Differ";

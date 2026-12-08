@@ -9,6 +9,7 @@ const VERDICT: Record<VerdictLabel, { cls: string; mark: string; key: Key }> = {
   "In line": { cls: "inline", mark: "●", key: "v.inline" },
   Premium: { cls: "premium", mark: "▲", key: "v.premium" },
   Discount: { cls: "discount", mark: "▼", key: "v.discount" },
+  Watching: { cls: "watching", mark: "◔", key: "v.watching" },
   Differ: { cls: "differ", mark: "≠", key: "v.differ" },
   "Not comparable": { cls: "na", mark: "–", key: "v.na" },
 };

@@ -58,6 +58,15 @@ export const HISTORY_BRACKET_MAX_SEC = 10 * 60;
 /** 信頼幅（取引所間の差 + 時刻のずれの不確かさ）がこれを超えたら Not comparable（fast market）。内部単位 1/100 % = 3% */
 export const MAX_BAND_BPS = 300;
 
+/** 範囲外が続いた時間（参照の時刻で測る）がこれ以上になって初めて Premium / Discount と表示する。それまでは Watching（指示 28）。
+ *  参照価格は約 10 分古い。数分で消えるずれ（先物が先に動き、プールが遅れて追いつく）と、続いている乖離を、1 回の観測では見分けられない */
+export const SUSTAIN_SEC = 10 * 60;
+/** 観測の記録: 銘柄ごとに直近 24 時間・最大 600 点（メモリ内。第 2 部で広げる前提で最初からこの大きさ） */
+export const OBS_KEEP_SEC = 24 * 3600;
+export const OBS_MAX_POINTS = 600;
+/** 観測の始まりが起動からこの秒数以内なら、「since TruePeg last restarted」を添える（起動で記録が消えるため、実際はもっと前から続いていたかもしれない） */
+export const OBS_RESTART_NOTE_SEC = 15 * 60;
+
 /** Check a trade のしきい値（画面の注記・/method にそのまま書く） */
 export const THRESHOLDS = {
   liquidityOk: 500_000,

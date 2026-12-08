@@ -4,7 +4,7 @@ import { pctAbs } from "@/lib/format";
 import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, LAG_MIN_TOKENS, QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD } from "@/lib/params";
 import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
 import { GLOBAL_LIMITS } from "@/lib/limits";
-import { HISTORY_KEEP_SEC, HISTORY_NEAR_SEC, MAX_BAND_BPS, POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS } from "@/lib/params";
+import { HISTORY_KEEP_SEC, HISTORY_NEAR_SEC, MAX_BAND_BPS, OBS_MAX_POINTS, OBS_RESTART_NOTE_SEC, POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS, SUSTAIN_SEC } from "@/lib/params";
 
 const k = (n: number) => `$${n.toLocaleString("en-US")}`;
 
@@ -38,7 +38,11 @@ export function MethodEn() {
       The reference is about 10 minutes old, so comparing it with the pool price <em>now</em> would show gaps that do not exist: a stock that moves 3% in ten minutes (the open, news) drags the token with it. TruePeg keeps the last {HISTORY_KEEP_SEC / 60} minutes of each pool&apos;s price per share and compares the reference with the pool price <strong>at the reference time</strong> (now minus the quote age; interpolated between the two samples around it, or the nearest sample within {HISTORY_NEAR_SEC / 60} minutes). The shown gap is that same-time gap. A Pool quote or routed quote (a value from now) is moved back to the reference time by the same ratio (Sell × pool price then ÷ pool price when the quote was computed), so the pool&apos;s own movement since then is not counted as a gap. The page says &quot;Compared at HH:MM UTC&quot;.
     </p>
     <p>
-      Right after a restart there is no price history yet (about 10 to 15 minutes): rows say <strong>Warming up</strong> and show no verdict. TruePeg does not fall back to comparing with the pool price now.
+      Right after a restart there is no price history yet (about 10 to 15 minutes): rows say <strong>Warming up</strong> and show no verdict. TruePeg does not fall back to comparing with the pool price now. If a token&apos;s main pool changes (for example overnight to another DEX), its history is dropped and the row says Warming up again, so prices of two pools are never mixed.
+    </p>
+    <h2>Only a lasting gap is a premium or discount</h2>
+    <p>
+      TruePeg&apos;s reference price is about 10 minutes old. A gap that disappears within a few minutes (futures move first and the pool catches up) cannot be told from a lasting gap by one reading. So TruePeg keeps each token&apos;s same-time results in memory (last 24 hours, up to {OBS_MAX_POINTS} points per token; cleared when TruePeg restarts) and shows <strong>Premium or Discount only when the gap has stayed outside the band, in the same direction, for {SUSTAIN_SEC / 60} minutes or more</strong> of reference time (at least two readings that far apart, none back inside the band in between). Until then the row is <strong>Watching</strong>: <em>Outside the band since HH:MM UTC (N min). Shown as a premium or discount once it has lasted {SUSTAIN_SEC / 60} minutes.</em> A Premium or Discount row shows how long it has lasted (&quot;for 25 min&quot;). One reading back inside the band restarts the count, and so does a change of direction. After a restart the count starts from zero, so the &quot;since&quot; time can be later than the real start; the note says <em>since TruePeg last restarted</em> when the first reading is within {OBS_RESTART_NOTE_SEC / 60} minutes of the start. Watching rows are not counted as In line, Premium or Discount; use the Watching filter on the Board.
     </p>
 
     <h2>Verdicts</h2>

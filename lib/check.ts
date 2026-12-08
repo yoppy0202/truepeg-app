@@ -1,6 +1,8 @@
 // 取引前の確認のサーバー側。CoinGecko の追加呼び出しはしない（一覧の組・倍率・資金の流れは既存のキャッシュを使う）。
 // Jupiter の見積もりは 1 件ずつ別の呼び出しにする（画面が取れた分から表示するため）。
-import { verdictLabel, type VerdictLabel } from "./band";
+import type { VerdictLabel } from "./band";
+import { labelOf } from "./boardView";
+import type { Sustain } from "./sustain";
 import { buildBoard, mintInfos } from "./board";
 import {
   attentionCount,
@@ -38,6 +40,8 @@ export type CheckBase = {
   attention: number;
   /** 一覧と同じ判定（In line / Premium / Discount / Not comparable） */
   verdict: VerdictLabel;
+  /** 範囲外が続いている時間（Premium / Discount / Watching のとき） */
+  sustain: Sustain | null;
   deviationBps: number | null;
   /** 判定が Differ のとき、見積もりの中央での差（bps）。それ以外は null */
   quoteDeviationBps: number | null;
@@ -98,7 +102,8 @@ export async function getCheckBase(ticker: string, nowMs = Date.now()): Promise<
     refUnavailable: found.refUnavailable,
     checks,
     attention: attentionCount(checks),
-    verdict: verdictLabel(row.verdict, row.deviationBps),
+    verdict: labelOf(row),
+    sustain: row.sustain ?? null,
     deviationBps: row.deviationBps,
     quoteDeviationBps: row.verdict === "differ" ? (row.quote?.midDeviationBps ?? null) : null,
     onchain: !!row.onchain,
