@@ -13,7 +13,8 @@ import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type 
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { isChecking, markLagging } from "./boardView";
 import { ObsStore, obsStore, sustainOf, type Obs } from "./sustain";
-import { LAG_MIN_TOKENS } from "./params";
+import { episodesOf, sparkOf, statsOf, type Episode, type EpisodeStats } from "./episodes";
+import { EPISODES_MAX, LAG_MIN_TOKENS } from "./params";
 import { knownUnsupported, lastPoolQuote, poolQuoteFailedFinal, schedulePoolQuotes, type PoolQuoteOutcome, type PoolQuoteTarget } from "./poolQuote";
 import { decideByPoolQuote, inlineNote, routedSideInBand } from "./poolQuoteVerdict";
 import type { Board, BoardRow, PoolQuoteView, UniverseEntry } from "./types";
@@ -227,6 +228,21 @@ export function applySustained(rows: BoardRow[], asOfSec: number, store: ObsStor
   }
 }
 
+/** 行にスパークライン用の点（直近 2 時間・最大 24 点）を付け、全銘柄の区間（新しい順・最大 EPISODES_MAX 件）と統計を作る（指示 28 第 2 部）。記録からの計算だけ */
+export function attachHistory(rows: BoardRow[], asOfSec: number, nowSec: number, store: ObsStore = obsStore()): { episodes: Episode[]; stats: EpisodeStats } {
+  const all: Episode[] = [];
+  let since: number | null = null;
+  for (const r of rows) {
+    const obs = store.list(r.ticker, r.poolAddress);
+    if (obs.length === 0) continue;
+    r.spark = sparkOf(obs, asOfSec);
+    all.push(...episodesOf(r.ticker, obs));
+    if (since === null || obs[0].t < since) since = obs[0].t;
+  }
+  all.sort((a, b) => b.startSec - a.startSec);
+  return { episodes: all.slice(0, EPISODES_MAX), stats: statsOf(all, since, nowSec) };
+}
+
 /** 一覧の上の帯に出す「同じ時刻」: 比べられた行の参照の時刻の中央値と、それが組の時刻の何分前か。比べられた行が無ければ null */
 export function comparedAtOf(rows: BoardRow[], asOfSec: number): { atSec: number; agoMin: number } | null {
   const xs = rows.filter((r) => typeof r.comparedAt === "number").map((r) => r.comparedAt as number).sort((a, b) => a - b);
@@ -322,12 +338,15 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
 
   applyQuoteChecks(rows, infos, now, hist);
   applySustained(rows, snap.asOf);
+  const hx = attachHistory(rows, snap.asOf, nowSec);
   const lag = markLagging(rows, LAG_MIN_TOKENS);
   const at = comparedAtOf(rows, snap.asOf);
 
   return {
     ...(lag ? { lag } : {}),
     ...(at ? { comparedAt: at } : {}),
+    episodes: hx.episodes,
+    episodeStats: hx.stats,
     asOf: snap.asOf,
     marketState: marketState(now),
     rows,

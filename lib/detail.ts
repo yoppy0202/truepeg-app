@@ -7,6 +7,7 @@ import { routesThrough, sameSideCount } from "./quoteSource";
 import { mintInfos, poolQuoteView, recordHistory, snapshotStore } from "./board";
 import { compareAtRef, priceHistory } from "./history";
 import { obsStore, sustainWith, type Sustain } from "./sustain";
+import { historyOf, type TokenHistory } from "./episodes";
 import { getPoolQuote, type PoolQuoteOutcome } from "./poolQuote";
 import { decideByPoolQuote, inlineNote, routedSideInBand } from "./poolQuoteVerdict";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
@@ -63,6 +64,8 @@ export type TokenDetail = {
   poolAtRefPerShare: number | null;
   /** 範囲外のとき、続いているか（指示 28）。一覧が残した観測 + この画面の判定。watching = 10 分未満（Premium / Discount とは言わない） */
   sustain: Sustain | null;
+  /** 乖離の動き（指示 28 第 2 部）: 記録（メモリ内・最大 24 時間）の点・区間・この銘柄の統計。記録は一覧の組み立てが作る */
+  history: TokenHistory;
   /** 見積もり（$1,000 の Sell・Buy、1 株あたり。RFQ を除く。約定を保証するものではない）。取れなければ null。source = 出どころ */
   executable: { sell: number | null; buy: number | null; mid: number | null; midDeviationBps: number | null; source?: QuoteSource } | null;
   /** 見積もりの経路に、一覧のプールと同じ DEX があるか。false のとき「This quote does not route through the pools listed below.」。言えないとき null */
@@ -259,6 +262,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     comparedAt: same ? same.atSec : null,
     poolAtRefPerShare: same ? same.poolAtRef : null,
     sustain,
+    history: historyOf(entry.ticker, store.list(entry.ticker, entry.poolAddress), snap.asOf),
     executable,
     quoteCheck,
     poolAddress: entry.poolAddress,

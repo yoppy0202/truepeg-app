@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { VerdictChip } from "@/app/chip";
 import { SustainBadge, WatchNote } from "@/app/sustain";
+import { EpisodeBand } from "@/app/episodeBand";
+import { Spark } from "@/app/spark";
 import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { TokenCell } from "@/app/tokenCell";
@@ -155,7 +157,7 @@ function Row({ r, tt }: { r: BoardRow; tt: T }) {
       <td><PerShare r={r} t={t} /></td>
       <td>{r.reference ? usd(r.reference.price) : <span className="dim">{r.why === "reference temporarily unavailable" ? t("board.unavail") : t("board.noRef")}</span>}</td>
       <td><VsCell r={r} t={t} /></td>
-      <td><Within r={r} t={t} /></td>
+      <td><Within r={r} t={t} /><Spark points={r.spark} /></td>
       <td className="left"><VerdictCell r={r} tt={tt} /></td>
       <td><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} block /></td>
       <td>
@@ -207,7 +209,7 @@ function Cards({ rows, tt }: { rows: BoardRow[]; tt: T }) {
           <div className="line"><span>{t("board.col.perShare")}</span><b><PerShare r={r} t={t} /></b></div>
           <div className="line"><span>{t("board.col.ref")}</span><b>{r.reference ? usd(r.reference.price) : "—"}</b></div>
           <div className="line"><span>{t("board.col.vs")}</span><b><VsCell r={r} t={t} /></b></div>
-          <div className="line"><span>{t("board.col.within")}</span><Within r={r} t={t} /></div>
+          <div className="line"><span>{t("board.col.within")}</span><span><Within r={r} t={t} /><Spark points={r.spark} /></span></div>
           <div className="line"><span>{t("board.col.liq")}</span><b><Liq value={r.reserveUsd} cg={r.cgReserveUsd} state={r.liquidityState} /></b></div>
           <div className="line"><span>{t("board.col.check")}</span><Link href={`/check?token=${encodeURIComponent(r.ticker)}`}>{t("board.check")}</Link></div>
         </div>
@@ -314,6 +316,7 @@ export default function Page() {
           {board.warnings.map((w) => <p className="warn" key={w}>{tt.d(w)}</p>)}
           {board.comparedAt && <p className="notes" data-testid="compared-at">{t("common.comparedAt", { t: hhmm(board.comparedAt.atSec), n: board.comparedAt.agoMin })}</p>}
           {board.lag && <p className="warn">{t("lag.banner", { n: board.lag.ageMin })}</p>}
+          <EpisodeBand stats={board.episodeStats} />
 
           <div className="filters" role="group" aria-label={t("board.filter")}>
             {[...FILTERS, ...(sum.checking > 0 ? [{ id: "checking" as Filter, key: "board.f.checking" as Key }] : [])].map((f) => (
