@@ -4,7 +4,7 @@ import { pctAbs } from "@/lib/format";
 import { EMPTY_RATIO, LAST_TRADE_MAX_MIN, MIN_TRADES_H1, LAG_MIN_TOKENS, QUOTE_BG_PER_MIN, QUOTE_CHECK_TTL_MS, QUOTE_CHECK_USD, MIN_BAND_BPS, MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N, THIN_RESERVE_USD } from "@/lib/params";
 import { CALENDAR_VERIFIED_THROUGH } from "@/lib/fairvalue";
 import { GLOBAL_LIMITS } from "@/lib/limits";
-import { POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS } from "@/lib/params";
+import { HISTORY_KEEP_SEC, HISTORY_NEAR_SEC, MAX_BAND_BPS, POOL_QUOTE_DETAIL_TTL_MS, POOL_QUOTE_TTL_MS } from "@/lib/params";
 
 const k = (n: number) => `$${n.toLocaleString("en-US")}`;
 
@@ -31,14 +31,21 @@ export function MethodEn() {
       The reference price is the median of the {REF_TOP_N} most-traded perpetual futures that traded in the last {REF_FRESH_MIN} minutes. CoinGecko republishes each futures row about every 10 minutes, so the reference is up to about 10 minutes old (quote age = median seconds since those markets last traded).
     </p>
     <p>
-      Confidence = max({pctAbs(MIN_BAND_BPS)}, spread across those {REF_TOP_N} markets) + the pool&apos;s own price move over the quote age (5, 15 or 30 minutes), plus the same for the pool&apos;s last trade if it was not within 5 minutes.
+      Confidence = max({pctAbs(MIN_BAND_BPS)}, spread across those {REF_TOP_N} markets) + how far the pool price moved between the price samples on either side of the reference time (the uncertainty of the time match). It is at most {pctAbs(MAX_BAND_BPS)}; a wider range is Not comparable (fast market).
+    </p>
+    <h2>Compared at the same time</h2>
+    <p>
+      The reference is about 10 minutes old, so comparing it with the pool price <em>now</em> would show gaps that do not exist: a stock that moves 3% in ten minutes (the open, news) drags the token with it. TruePeg keeps the last {HISTORY_KEEP_SEC / 60} minutes of each pool&apos;s price per share and compares the reference with the pool price <strong>at the reference time</strong> (now minus the quote age; interpolated between the two samples around it, or the nearest sample within {HISTORY_NEAR_SEC / 60} minutes). The shown gap is that same-time gap. A Pool quote or routed quote (a value from now) is moved back to the reference time by the same ratio (Sell × pool price then ÷ pool price when the quote was computed), so the pool&apos;s own movement since then is not counted as a gap. The page says &quot;Compared at HH:MM UTC&quot;.
+    </p>
+    <p>
+      Right after a restart there is no price history yet (about 10 to 15 minutes): rows say <strong>Warming up</strong> and show no verdict. TruePeg does not fall back to comparing with the pool price now.
     </p>
 
     <h2>Verdicts</h2>
     <ul>
       <li><strong>In line</strong>: the gap is smaller than the confidence range, so it may not be real.</li>
       <li><strong>Premium / Discount</strong>: <strong>Premium means you could sell above the reference price; Discount means you could buy below it</strong>, by more than the confidence range. This is decided by what a $1,000 Sell or Buy would actually get (the Pool quote, or a routed quote when none can be computed), not by the pool&apos;s last trade and not by the midpoint of Sell and Buy: a pool with a 1% fee can sit anywhere within 1% of the market without anyone profiting.</li>
-      <li><strong>Not comparable</strong>: no reference, quote age effect unknown, low liquidity (under {k(THIN_RESERVE_USD)}), an empty pool or stale price (last trade more than {LAST_TRADE_MAX_MIN} minutes ago, or fewer than {MIN_TRADES_H1} trades in the last hour). Nothing is estimated for these, and their Premium / Discount and Without multiplier values are not shown.</li>
+      <li><strong>Not comparable</strong>: no reference, warming up (no price history yet), fast market (confidence range over {pctAbs(MAX_BAND_BPS)}), low liquidity (under {k(THIN_RESERVE_USD)}), an empty pool or stale price (last trade more than {LAST_TRADE_MAX_MIN} minutes ago, or fewer than {MIN_TRADES_H1} trades in the last hour). Nothing is estimated for these, and their Premium / Discount and Without multiplier values are not shown.</li>
     </ul>
     <p>
       <strong>Unreliable pool price</strong>: shown when the pool&apos;s price per share is {Math.round(UNRELIABLE_GAP * 100)}% or more away from the reference price. The pool is probably empty or stale; its price is shown in a lighter colour.

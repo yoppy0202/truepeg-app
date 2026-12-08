@@ -53,7 +53,7 @@ describe("見積もりでの確かめ（decideByQuote）: 3 通り + 取れな�
 
 describe("A: 約定が少ないプールは判定を出さない（理由の文）", () => {
   const ref = { price: 100, min: 99.9, max: 100.1, bandBps: 20, markets: [], components: [], ageSec: 60, nFresh: 5 };
-  const base = { deviationBps: -200, reference: ref, changes: { m5: 0, m15: 0, m30: 0, h1: 0 }, lastTrade: "5m" as const, thin: false, old: false };
+  const base = { deviationBps: -200, reference: ref, sameTime: { deviationBps: -200, spreadBps: 0 }, thin: false, old: false };
   it("old なら Not comparable、理由は few recent trades", () => {
     const j = judge({ ...base, old: true });
     expect(j.verdict).toBe("not comparable");

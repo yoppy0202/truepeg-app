@@ -12,6 +12,7 @@ import { limitNotice } from "@/lib/limitNotice";
 import { durationLabel, hhmm, lastTradeLabel, pct, pctAbs, pctRange, usd } from "@/lib/format";
 import { MIN_RESERVE_USD, REF_FRESH_MIN, REF_TOP_N } from "@/lib/params";
 import { introParts } from "@/lib/intro";
+import { isSidesNote } from "@/lib/poolQuoteVerdict";
 import { marketInfo } from "@/lib/fairvalue";
 import type { VerdictLabel } from "@/lib/band";
 import type { Key } from "@/lib/i18n";
@@ -55,6 +56,7 @@ function rowNote(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | null {
   // Pool quote（onchain）で決まった行の注記。経路の見積もりの同じ側が範囲内 / 参照価格は、このプールの売値と買値の間にある
   if (r.onchainNote === "routed-closer") return t("pq.note.routedCloser");
   if (r.onchainNote === "between") return t("pq.note.between", { fee: r.poolQuote?.feeRate != null ? pctAbs(r.poolQuote.feeRate * 1e4) : "—" });
+  if (r.onchainNote === "within") return t("pq.note.within");
   if (labelOf(r) === "Differ" && r.poolDeviationBps != null) return t("board.note.differ", { n: pctAbs(r.poolDeviationBps) });
   const m = r.multiplier?.effective;
   if (m && (m >= 1.05 || m <= 0.95) && r.reference && r.rawDeviationBps !== null) {
@@ -109,7 +111,7 @@ function VsCell({ r, t }: { r: BoardRow; t: T["t"] }) {
     const ref = r.reference.price;
     const dev = (v: number | null | undefined) => (v ? pct((v / ref - 1) * 1e4) : "—");
     // In line（参照が売値と買値の間）: Sell と Buy の 2 行。Premium は Sell の差、Discount は Buy の差（取引できる値段で決める）
-    if (r.onchainNote === "between") {
+    if (isSidesNote(r.onchainNote)) {
       return (
         <span className="differ-pct">
           <span>{t("board.vs.sell", { p: dev(r.poolQuote.sellPerShare) })}</span> <span>{t("board.vs.buy", { p: dev(r.poolQuote.buyPerShare) })}</span>
@@ -303,6 +305,7 @@ export default function Page() {
           <Summary board={board} now={now} tt={tt} />
           {board.stale && <p className="warn">{t("board.stale", { t: hhmm(board.asOf) })}</p>}
           {board.warnings.map((w) => <p className="warn" key={w}>{tt.d(w)}</p>)}
+          {board.comparedAt && <p className="notes" data-testid="compared-at">{t("common.comparedAt", { t: hhmm(board.comparedAt.atSec), n: board.comparedAt.agoMin })}</p>}
           {board.lag && <p className="warn">{t("lag.banner", { n: board.lag.ageMin })}</p>}
 
           <div className="filters" role="group" aria-label={t("board.filter")}>

@@ -4,9 +4,10 @@ import { judge, type Judgement } from "./band";
 import { perShare, qualityFlags } from "./fairvalue";
 import { mergeSources, quoteBuyRaw, quoteSellRaw, sellAmountRaw, summarizeBuy, summarizeQuote, type QuoteResult, type SellQuote } from "./jupiter";
 import { routesThrough, sameSideCount } from "./quoteSource";
-import { mintInfos, poolQuoteView, snapshotStore } from "./board";
+import { mintInfos, poolQuoteView, recordHistory, snapshotStore } from "./board";
+import { compareAtRef, priceHistory } from "./history";
 import { getPoolQuote, type PoolQuoteOutcome } from "./poolQuote";
-import { decideByPoolQuote, routedSideInBand } from "./poolQuoteVerdict";
+import { decideByPoolQuote, inlineNote, routedSideInBand } from "./poolQuoteVerdict";
 import { MIN_RESERVE_USD, loadUniverse } from "./universe";
 import { parsePool } from "./snapshot";
 import { classifyLiquidity, getPoolBalances, valueOnchain, verifyingPools, type LiquidityState, type TokenBalance } from "./onchain";
@@ -54,8 +55,11 @@ export type TokenDetail = {
   /** 補正後の乖離（bps）とメインのプールの最後の約定の区間 */
   deviationBps: number | null;
   mainLastTrade: string | null;
-  /** プール価格での差（bps）。見積もりで置き換わる前の値 */
+  /** プール価格での差（bps）。見積もりで置き換わる前の値。参照と同じ時刻のプール価格での差（指示 27）。履歴が足りないとき null */
   poolDeviationBps: number | null;
+  /** 参照と同じ時刻（unix 秒）と、その時刻のプール価格（1 株あたり）。履歴が足りないとき null（Warming up） */
+  comparedAt: number | null;
+  poolAtRefPerShare: number | null;
   /** 見積もり（$1,000 の Sell・Buy、1 株あたり。RFQ を除く。約定を保証するものではない）。取れなければ null。source = 出どころ */
   executable: { sell: number | null; buy: number | null; mid: number | null; midDeviationBps: number | null; source?: QuoteSource } | null;
   /** 見積もりの経路に、一覧のプールと同じ DEX があるか。false のとき「This quote does not route through the pools listed below.」。言えないとき null */
@@ -71,7 +75,7 @@ export type TokenDetail = {
   poolQuote: PoolQuoteView | null;
   /** 判定が Pool quote で決まった（チップに「onchain」） */
   onchain: boolean;
-  onchainNote?: "routed-closer" | "between";
+  onchainNote?: "routed-closer" | "between" | "within";
   multiplier: Multiplier | null;
   /** 売り見積もり。取れなければ null（「見積もり不可」） */
   quotes: { sell1k: SellQuote | null; sell10k: SellQuote | null; notes: { sell1k: string | null; sell10k: string | null } };
@@ -148,11 +152,16 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   const ref = snap.refs[entry.rwaId] ?? null;
   const main = snap.pools[entry.poolAddress];
   const mainPs = perShare(main?.price ?? null, m);
-  const dev = mainPs !== null && ref ? (mainPs / ref.price - 1) * 1e4 : null;
+  const nowDev = mainPs !== null && ref ? (mainPs / ref.price - 1) * 1e4 : null;
   const flags = qualityFlags(main?.reserve ?? null, main?.tradesH1 ?? null, main?.lastTrade ?? null);
-  const judgement = main
-    ? judge({ deviationBps: dev, reference: ref, changes: main.changes, lastTrade: main.lastTrade, thin: flags.thin, old: flags.old })
-    : null;
+  // 指示 27: 参照と同じ時刻のプール価格で比べる（一覧と同じ）。履歴が足りなければ Warming up
+  const hist = priceHistory();
+  recordHistory([entry], snap, infos, hist);
+  const same = mainPs !== null && ref ? compareAtRef(hist, entry.ticker, snap.asOf, ref.ageSec, ref.price) : null;
+  const dev = same ? same.deviationBps : null;
+  // 見積もり（いまの値）を参照の時刻に引き戻す倍率 k = p_ref ÷ p_now
+  const pullK = same && mainPs !== null && mainPs > 0 ? same.poolAtRef / mainPs : 1;
+  const judgement = main ? judge({ deviationBps: nowDev, reference: ref, sameTime: same, thin: flags.thin, old: flags.old }) : null;
   let sell1k: SellQuote | null = null;
   let sell10k: SellQuote | null = null;
   const notes: { sell1k: string | null; sell10k: string | null } = { sell1k: null, sell10k: null };
@@ -186,7 +195,13 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   let shownDev = dev;
   let quoteCheck: QuoteCheck | null = null;
   if (judgement?.verdict === "outside band" && dev !== null && ref && judgement.bandBps !== null) {
-    quoteCheck = { ...decideByQuote(judgement.bandBps, ref.price, executable?.sell ?? null, executable?.buy ?? null), source: executable?.source };
+    const es = executable?.sell ?? null;
+    const eb = executable?.buy ?? null;
+    quoteCheck = {
+      ...decideByQuote(judgement.bandBps, ref.price, es === null ? null : es * pullK, eb === null ? null : eb * pullK),
+      source: executable?.source,
+      ...(pullK !== 1 ? { raw: { sellPerShare: es, buyPerShare: eb } } : {}),
+    };
     if (quoteCheck.state === "differ") shown = { ...judgement, verdict: "differ" }; // 一覧と同じ: プールと見積もりは別々の証拠。% はプールのまま
     else if (quoteCheck.state === "confirmed") shownDev = quoteCheck.decidingBps ?? quoteCheck.midDeviationBps;
     else if (quoteCheck.state === "unconfirmed") shown = { ...judgement, verdict: "not comparable", why: WHY_UNAVAILABLE };
@@ -199,10 +214,10 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   let onchainNote: TokenDetail["onchainNote"];
   if (info && m && main?.price) {
     if (mainRow?.dex && mainRow.dex !== "raydium-clmm") {
-      poolQuote = { state: "unavailable", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null, kind: "unsupported-dex", why: "not a Raydium CLMM pool" };
+      poolQuote = { state: "unavailable", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null, kind: "unsupported-dex", why: `not a Raydium CLMM pool (${mainRow.dex})` };
     } else {
       const out = await getPoolQuote({ ticker: entry.ticker, pool: entry.poolAddress, mint: entry.mint, poolPrice: main.price, decimals: info.decimals, multiplier: m, reserve: main.reserve ?? 0 }, { depth: true }).catch((): PoolQuoteOutcome => ({ ok: false, fail: { kind: "failed", why: "unavailable" } }));
-      poolQuote = poolQuoteView(out, 0, ref?.price ?? 0, true);
+      poolQuote = poolQuoteView(out, 0, ref?.price ?? 0, true, pullK);
     }
     // 範囲外のとき、Pool quote で判定する（一覧と同じ表）。経路の見積もり（quoteCheck）は注記と表示だけに使う
     if (judgement?.verdict === "outside band" && dev !== null && ref && judgement.bandBps !== null && poolQuote.state === "ok") {
@@ -211,7 +226,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
         onchain = true;
         shownDev = d.decidingBps;
         shown = d.state === "inline" ? { ...judgement, verdict: "in band", why: null } : judgement;
-        if (d.state === "inline") onchainNote = "between";
+        if (d.state === "inline") onchainNote = inlineNote(d.sellDeviationBps, d.buyDeviationBps, judgement.bandBps);
         else if (routedSideInBand(d.state, judgement.bandBps, ref.price, executable?.sell ?? null, executable?.buy ?? null)) onchainNote = "routed-closer";
       }
     }
@@ -232,6 +247,8 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
     judgement: shown,
     deviationBps: shownDev,
     poolDeviationBps: dev,
+    comparedAt: same ? same.atSec : null,
+    poolAtRefPerShare: same ? same.poolAtRef : null,
     executable,
     quoteCheck,
     poolAddress: entry.poolAddress,

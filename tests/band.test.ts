@@ -1,46 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { judge, lastTradeBucket, poolTimeGapBps, refTimeGapBps, type Changes } from "@/lib/band";
-import { parsePool } from "@/lib/snapshot";
+import { WHY_FAST, WHY_WARMING, judge, lastTradeBucket } from "@/lib/band";
 import { computeReference, type DerivativeRow } from "@/lib/reference";
 import { spreadOf, type PoolRow } from "@/lib/detail";
 import type { Reference } from "@/lib/types";
 
-const ref = (price: number, bandBps = 10, ageSec = 580): Reference => ({
+const ref = (price: number, bandBps = 20, ageSec = 580): Reference => ({
   price, min: price, max: price, bandBps, ageSec, markets: [], components: [], nFresh: 5,
 });
-const ch = (o: Partial<Changes> = {}): Changes => ({ m5: 5, m15: 30, m30: 50, h1: 80, ...o });
-const base = { reference: ref(100), changes: ch(), lastTrade: "5m" as const, thin: false, old: false };
+// 同じ時刻の比較（指示 27）: 差と、参照の時刻の前後でプール価格が動いた幅
+const same = (deviationBps: number, spreadBps = 30) => ({ deviationBps, spreadBps });
+const base = { reference: ref(100), deviationBps: 0, sameTime: same(0), thin: false, old: false };
 
-describe("時間差の分", () => {
-  it("参照の古さ 580 秒・m15 の変化 +0.30% → 時間差の分は 30bps", () => {
-    const p = parsePool({ price_change_percentage: { m5: "0.05", m15: "0.30", m30: "-0.5", h1: "1" } });
-    expect(refTimeGapBps(580, p.changes)).toBeCloseTo(30, 6);
-  });
-
-  it("参照の古さを覆う最短の区間を使う（5 分・15 分・30 分）。30 分超は不明", () => {
-    expect(refTimeGapBps(120, ch())).toBe(5);
-    expect(refTimeGapBps(300, ch())).toBe(5);
-    expect(refTimeGapBps(301, ch())).toBe(30);
-    expect(refTimeGapBps(1000, ch())).toBe(50);
-    expect(refTimeGapBps(1801, ch())).toBeNull();
-  });
-
-  it("値が取れない区間は不明（null）で、0 とは区別する", () => {
-    const p = parsePool({ price_change_percentage: { m5: "0", m15: null } });
-    expect(p.changes.m5).toBe(0);
-    expect(p.changes.m15).toBeNull();
-    expect(refTimeGapBps(580, p.changes)).toBeNull();
-  });
-
-  it("プール側の古さ: 5 分以内なら 0、それより古ければその区間の値動き、1 時間超は不明", () => {
-    expect(poolTimeGapBps("5m", ch())).toBe(0);
-    expect(poolTimeGapBps("15m", ch())).toBe(30);
-    expect(poolTimeGapBps("30m", ch())).toBe(50);
-    expect(poolTimeGapBps("1h", ch())).toBe(80);
-    expect(poolTimeGapBps("over1h", ch())).toBeNull();
-    expect(poolTimeGapBps(null, ch())).toBeNull();
-  });
-
+describe("最後の約定の区間", () => {
   it("transactions の m5・m15・m30・h1 から最後の約定の区間を出す", () => {
     const t = (m5: number, m15: number, m30: number, h1: number) => lastTradeBucket({ m5, m15, m30, h1 });
     expect(t(1, 1, 1, 1)).toBe("5m");
@@ -52,36 +23,42 @@ describe("時間差の分", () => {
   });
 });
 
-describe("誤差幅と 3 つの判定", () => {
-  it("誤差幅 = max(10, 取引所間の差) + 時間差の分。古さ 580 秒・m15 +30bps なら 10 + 30 = 40", () => {
-    const j = judge({ ...base, deviationBps: 35 });
-    expect(j.exchangeBps).toBe(10);
+describe("信頼幅と判定（指示 27: 同じ時刻の差で決める）", () => {
+  it("信頼幅 = 取引所間の差 + 参照の時刻の前後でプール価格が動いた幅。20 + 30 = 50", () => {
+    const j = judge({ ...base, sameTime: same(35) });
+    expect(j.exchangeBps).toBe(20);
     expect(j.timeBps).toBe(30);
-    expect(j.bandBps).toBe(40);
-    expect(j.verdict).toBe("in band"); // 35 ≤ 40（時間差を入れる前は 10 を超えて「外側」だった）
+    expect(j.bandBps).toBe(50);
+    expect(j.verdict).toBe("in band");
   });
 
-  it("外側: |乖離| が誤差幅を超える", () => {
-    expect(judge({ ...base, deviationBps: 41 }).verdict).toBe("outside band");
-    expect(judge({ ...base, deviationBps: -41 }).verdict).toBe("outside band");
-    expect(judge({ ...base, deviationBps: -40 }).verdict).toBe("in band");
+  it("外側: 同じ時刻の差の絶対値が信頼幅を超える。ちょうどは範囲内", () => {
+    expect(judge({ ...base, sameTime: same(51) }).verdict).toBe("outside band");
+    expect(judge({ ...base, sameTime: same(-51) }).verdict).toBe("outside band");
+    expect(judge({ ...base, sameTime: same(-50) }).verdict).toBe("in band");
   });
 
-  it("プールの最後の約定が 5 分以内でなければ、その区間の値動きも足す", () => {
-    const j = judge({ ...base, deviationBps: 0, lastTrade: "15m" });
-    expect(j.timeBps).toBe(60); // 30（参照）+ 30（プール）
-    expect(j.bandBps).toBe(70);
+  it("判定に使うのは同じ時刻の差。いまのプール価格が離れていても、同じ時刻には離れていなければ In line（プールが参照と一緒に動いた）", () => {
+    expect(judge({ ...base, deviationBps: 350, sameTime: same(10) }).verdict).toBe("in band");
+    // 逆に、いまは重なっていても、同じ時刻に離れていれば外側
+    expect(judge({ ...base, deviationBps: 5, sameTime: same(200) }).verdict).toBe("outside band");
   });
 
-  it("not comparable: 参照なし・価格なし・時間差不明・薄い・古い。理由を返し、判定しない", () => {
-    expect(judge({ ...base, deviationBps: 5, reference: null })).toMatchObject({ verdict: "not comparable", why: "no reference" });
+  it("履歴が足りない（sameTime = null）→ Not comparable（warming up）。いまの価格で代わりに判定しない", () => {
+    const j = judge({ ...base, deviationBps: 350, sameTime: null });
+    expect(j).toMatchObject({ verdict: "not comparable", why: WHY_WARMING });
+  });
+
+  it("信頼幅が 3% を超えたら Not comparable（fast market）。3% ちょうどは判定する", () => {
+    expect(judge({ ...base, sameTime: same(10, 281) })).toMatchObject({ verdict: "not comparable", why: WHY_FAST });
+    expect(judge({ ...base, sameTime: same(10, 280) }).verdict).toBe("in band"); // 20 + 280 = 300
+  });
+
+  it("not comparable: 参照なし・価格なし・薄い・古い。理由を返し、判定しない", () => {
+    expect(judge({ ...base, reference: null })).toMatchObject({ verdict: "not comparable", why: "no reference" });
     expect(judge({ ...base, deviationBps: null }).verdict).toBe("not comparable");
-    const unknown = judge({ ...base, deviationBps: 5, changes: ch({ m15: null }) });
-    expect(unknown).toMatchObject({ verdict: "not comparable", why: "time gap unknown", timeBps: null, bandBps: null });
-    expect(judge({ ...base, deviationBps: 5, thin: true }).verdict).toBe("not comparable");
-    expect(judge({ ...base, deviationBps: 500, old: true }).verdict).toBe("not comparable");
-    expect(judge({ ...base, deviationBps: 5, changes: null }).verdict).toBe("not comparable");
-    expect(judge({ ...base, deviationBps: 5, reference: ref(100, 10, 2000) }).verdict).toBe("not comparable");
+    expect(judge({ ...base, thin: true }).verdict).toBe("not comparable");
+    expect(judge({ ...base, sameTime: same(500), old: true }).verdict).toBe("not comparable");
   });
 });
 

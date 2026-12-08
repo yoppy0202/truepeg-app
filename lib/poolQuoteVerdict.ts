@@ -26,6 +26,17 @@ export function decideByPoolQuote(bandBps: number, refPrice: number, sellPerShar
   return { state: "inline", sellDeviationBps: sell, buyDeviationBps: buy, decidingBps: (sell + buy) / 2 };
 }
 
+/** Sell と Buy の 2 行（Sell −0.35% / Buy +1.74%）を出す注記か */
+export const isSidesNote = (n: string | undefined): n is "between" | "within" => n === "between" || n === "within";
+
+/** In line（inline）の注記（指示 27）。between = 参照が Sell と Buy の間（Sell ≤ 参照 ≤ Buy。プールの手数料の幅）。
+ *  間に無い（Sell も Buy も参照の同じ側）ときは、どちらも信頼幅の中なら within（「売値も買値も、信頼幅の中にあります」）。それ以外は注記なし */
+export function inlineNote(sellDeviationBps: number, buyDeviationBps: number, bandBps: number): "between" | "within" | undefined {
+  if (sellDeviationBps <= 0 && buyDeviationBps >= 0) return "between";
+  if (Math.abs(sellDeviationBps) <= bandBps && Math.abs(buyDeviationBps) <= bandBps) return "within";
+  return undefined;
+}
+
 /** 経路の見積もりの、判定と同じ側（Premium なら Sell、Discount なら Buy）が参照の範囲内か（onchain の行の注記 routed-closer の条件）。取れていなければ false */
 export function routedSideInBand(state: "premium" | "discount", bandBps: number, refPrice: number, sell: number | null, buy: number | null): boolean {
   const p = state === "premium" ? sell : buy;

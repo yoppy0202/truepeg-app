@@ -8,6 +8,7 @@ import { Term } from "@/app/tip";
 import { THRESHOLDS, ladderSizes, largestWithin, type LadderRow } from "@/lib/checks";
 import { pct, pctAbs, pctRange, usd } from "@/lib/format";
 import { limitNotice } from "@/lib/limitNotice";
+import { isSidesNote } from "@/lib/poolQuoteVerdict";
 import { rowFromResponse, rowText } from "@/lib/quoteRow";
 import { viaText } from "@/lib/quoteSource";
 import { SAMPLE_ADDRESS } from "@/lib/sample";
@@ -311,7 +312,7 @@ export default function CheckPage() {
                     {base.onchain && <span className="badge onchain" title={t("pq.chip.tip")}>{t("pq.chip")}</span>}
                     {base.verdict === "Differ" ? (
                       <span>{t("board.differ.pool", { p: pct(base.deviationBps) })} · {t("board.differ.quote", { q: pct(base.quoteDeviationBps) })} ({pctRange(base.bandBps)})</span>
-                    ) : base.onchainNote === "between" && base.poolSides ? (
+                    ) : isSidesNote(base.onchainNote) && base.poolSides ? (
                       <span>{t("board.vs.sell", { p: pct(base.poolSides.sellBps) })} · {t("board.vs.buy", { p: pct(base.poolSides.buyBps) })}</span>
                     ) : (
                       base.verdict !== "Not comparable" && (
@@ -322,6 +323,7 @@ export default function CheckPage() {
                     )}
                     {base.onchainNote === "routed-closer" && <span className="dim"> {t("pq.note.routedCloser")}</span>}
                     {base.onchainNote === "between" && <span className="dim"> {t("pq.note.between", { fee: base.poolSides?.feeRate != null ? pctAbs(base.poolSides.feeRate * 1e4) : "—" })}</span>}
+                    {base.onchainNote === "within" && <span className="dim"> {t("pq.note.within")}</span>}
                   </span>
                 </div>
               </div>
