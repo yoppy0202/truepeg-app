@@ -4,6 +4,8 @@ import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { VerdictChip } from "@/app/chip";
 import { SustainBadge, WatchNote } from "@/app/sustain";
+import { DevChart } from "@/app/devChart";
+import { TokenEpisodes } from "@/app/episodeBand";
 import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { CopyAddress, PoolLink } from "@/app/poolLink";
@@ -282,6 +284,8 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
               </div>
               {d.listedRoute === false && <p className="dim">{t("tok.routeNote")}</p>}
               <BigBand d={d} tt={tt} />
+              {d.history && <TokenEpisodes episodes={d.history.episodes} />}
+              {d.history && <DevChart history={d.history} />}
               <Depth d={d} tt={tt} />
               {d.judgement?.why && <p className="dim">{tr(d.judgement.why)}</p>}
               {d.poolsSameSide && <p className="dim">{t("tok.sameSide", { n: d.poolsSameSide.n, m: d.poolsSameSide.m })}</p>}

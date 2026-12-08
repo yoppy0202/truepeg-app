@@ -251,6 +251,23 @@ details.fold > summary .dim { font-weight: 400; }
 .qnum { text-align: right; font-variant-numeric: tabular-nums; }
 .linkbtn { background: none; border: 0; padding: var(--s1) 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: var(--fs); min-height: var(--tap); }
 .chart-scroll svg { min-width: 640px; }
+/* 指示 28 第 2 部: 乖離の動き・スパークライン・区間の帯 */
+.devchart { margin: var(--s4) 0; }
+.devchart .legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); list-style: none; margin: var(--s2) 0; padding: 0; font-size: var(--fs-xs); color: var(--muted); }
+.devchart .legend .sw { display: inline-block; width: 14px; height: 8px; margin-right: 4px; vertical-align: middle; border-radius: 2px; }
+.devchart .sw.zero { height: 0; border-top: 2px solid var(--line); }
+.devchart .sw.band { background: var(--ok); opacity: 0.35; }
+.devchart .sw.line { height: 0; border-top: 2px solid var(--fg); }
+.devchart .sw.pq { width: 3px; height: 12px; background: var(--fg); opacity: 0.75; }
+.devchart .sw.prem { background: var(--warn); opacity: 0.35; }
+.devchart .sw.disc { background: var(--disc); opacity: 0.35; }
+.devchart .sw.na { background: repeating-linear-gradient(45deg, var(--muted) 0 1px, transparent 1px 4px); }
+.devchart .episodes { margin: 0; padding-left: var(--s4); }
+.devchart .episodes li { margin: var(--s1) 0; }
+.spark { display: block; margin-top: 2px; }
+.episode-band { margin: var(--s3) 0; padding: var(--s2) var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.episode-band summary { cursor: pointer; }
+.episode-band ul { margin: var(--s2) 0 0; padding-left: var(--s4); }
 .method h2 { margin-top: var(--s6); }
 .method p, .method li { max-width: 90ch; }
 .method code { background: var(--surface); padding: 0 4px; border-radius: 4px; }

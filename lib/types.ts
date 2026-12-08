@@ -1,5 +1,6 @@
 import type { TradeBucket, Verdict } from "./band";
 import type { Sustain } from "./sustain";
+import type { Episode, EpisodeStats, SparkPoint } from "./episodes";
 
 export type Multiplier = {
   /** 有効な倍率（有効時刻を過ぎていれば newMultiplier、そうでなければ multiplier） */
@@ -151,6 +152,8 @@ export type BoardRow = {
   poolAtRefPerShare?: number | null;
   /** 範囲外が続いているか（指示 28）。範囲外の行だけ付く。watching = 続いた時間が 10 分未満（Premium / Discount とは言わない）、sustained = 10 分以上（Premium / Discount） */
   sustain?: Sustain | null;
+  /** 直近 2 時間の小さな線（一覧のスパークライン）の点。最大 24 点 */
+  spark?: SparkPoint[];
   /** Pool quote（Raydium CLMM の行だけ）。範囲外の行で計算する */
   poolQuote?: PoolQuoteView | null;
   /** 判定が Pool quote（onchain）で決まった行。チップに「onchain」の印 */
@@ -175,6 +178,9 @@ export type Board = {
   lag?: { ageMin: number };
   /** 同じ時刻で比べた時刻（unix 秒）と、その時刻が何分前か（行の参照の古さの中央値）。比べられた行が無ければ未設定 */
   comparedAt?: { atSec: number; agoMin: number };
+  /** 範囲外の区間（直近 24 時間、メモリ内の記録から。新しい順、最大 EPISODES_MAX 件）と、その統計（指示 28 第 2 部）。VPS の 15 分ごとの記録にも入る */
+  episodes?: Episode[];
+  episodeStats?: EpisodeStats;
   /** 今日（UTC）の CoinGecko 呼び出し回数と上限 */
   cgCalls: { today: number; limit: number };
 };

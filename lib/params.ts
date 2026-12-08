@@ -66,6 +66,8 @@ export const OBS_KEEP_SEC = 24 * 3600;
 export const OBS_MAX_POINTS = 600;
 /** 観測の始まりが起動からこの秒数以内なら、「since TruePeg last restarted」を添える（起動で記録が消えるため、実際はもっと前から続いていたかもしれない） */
 export const OBS_RESTART_NOTE_SEC = 15 * 60;
+/** /api/board の応答に入れる区間の最大件数（新しい順）。応答の大きさの上限 */
+export const EPISODES_MAX = 300;
 
 /** Check a trade のしきい値（画面の注記・/method にそのまま書く） */
 export const THRESHOLDS = {
