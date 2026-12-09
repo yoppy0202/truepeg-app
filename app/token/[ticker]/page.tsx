@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { use, useEffect, useState } from "react";
 import { VerdictChip } from "@/app/chip";
-import { SustainBadge, WatchNote } from "@/app/sustain";
+import { SustainBadge } from "@/app/sustain";
 import { DevChart } from "@/app/devChart";
+import { PriceNow, pqNote } from "@/app/priceNow";
 import { TokenEpisodes } from "@/app/episodeBand";
 import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
@@ -17,7 +18,7 @@ import { MIN_BAND_BPS } from "@/lib/params";
 import { dexName, displayPoolName } from "@/lib/poolLinks";
 import { NO_ROUTE_TEXT } from "@/lib/quoteRow";
 import { viaText } from "@/lib/quoteSource";
-import { bandPosition } from "@/lib/withinBand";
+import { conclusionOf, watchText } from "@/lib/readable";
 import type { SellQuote } from "@/lib/jupiter";
 import type { TokenDetail } from "@/lib/detail";
 
@@ -57,13 +58,8 @@ function PoolQuoteCard({ d, tt }: { d: TokenDetail; tt: TT }) {
   const { t } = tt;
   const pq = d.poolQuote;
   const k = t("tok.card.pq");
-  if (!pq || pq.state === "pending") return <Stat k={k} v="—" n={t("tok.card.pq.pending")} />;
-  if (pq.state === "unavailable") {
-    // 計算できない理由（応答のまま）を出す: 「Pool quote unavailable: …」。DEX・トークンの種類で決まる理由は専用の文
-    const dex = pq.kind === "unsupported-dex" ? /\(([^)]+)\)$/.exec(pq.why ?? "")?.[1] : undefined;
-    const n = pq.kind === "unsupported-dex" ? `${t("tok.card.pq.unsupported")}${dex ? ` (${dex})` : ""}` : pq.kind === "unsupported-token" ? t("tok.card.pq.token") : pq.why ? t("tok.card.pq.why", { why: tt.d(pq.why) }) : t("tok.card.pq.failed");
-    return <Stat k={k} v="—" n={n} />;
-  }
+  // 計算できない理由（応答のまま）を出す: 「Pool quote unavailable: …」。DEX・トークンの種類で決まる理由は専用の文（app/priceNow.tsx の pqNote）
+  if (!pq || pq.state !== "ok") return <Stat k={k} v="—" n={pqNote(d, tt) ?? ""} />;
   // 引き戻す前の値（そのとき実際に売れた・買えた値段）をドルで出す。% の判定は参照の時刻に引き戻した値
   const sell = pq.raw?.sellPerShare ?? pq.sellPerShare;
   const buy = pq.raw?.buyPerShare ?? pq.buyPerShare;
@@ -116,60 +112,19 @@ function Depth({ d, tt }: { d: TokenDetail; tt: TT }) {
   );
 }
 
-/** 大きな帯: 参照価格を中央、信頼幅を帯にして、見積もりの中央（塗りの点）とプール価格（破線の点）を置く */
-function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
+/** 「いまの価格」カードの下の補足: 判定の根拠の注記（プールの売値と買値の間・経路の見積もりのほうが近い など）と、信頼幅の内訳。結論の一文は conclusionOf（lib/readable.ts） */
+function DetailNotes({ d, tt }: { d: TokenDetail; tt: TT }) {
   const { t } = tt;
-  const band = d.judgement?.bandBps ?? null;
-  const poolDev = d.poolDeviationBps ?? d.deviationBps;
-  const quoteDev = d.executable?.midDeviationBps ?? null;
-  const pp = bandPosition(poolDev, band);
-  // Pool quote・経路の見積もりは、点ではなく Sell から Buy までの線分（売値〜買値の幅。参照の線がその中にあれば、取引できる値段の間に参照がある）
-  const refPrice = d.reference?.price ?? null;
-  const devOf = (v: number | null | undefined) => (v && refPrice ? (v / refPrice - 1) * 1e4 : null);
-  const segOf = (sell: number | null | undefined, buy: number | null | undefined) => {
-    const a = bandPosition(devOf(sell), band);
-    const b = bandPosition(devOf(buy), band);
-    return a === null || b === null ? null : { left: Math.min(a, b), width: Math.max(Math.abs(a - b), 1) };
-  };
-  const pqSeg = d.poolQuote?.state === "ok" ? segOf(d.poolQuote.sellPerShare, d.poolQuote.buyPerShare) : null;
-  const rtSeg = segOf(d.executable?.sell, d.executable?.buy);
-  if (band === null || (pp === null && pqSeg === null && rtSeg === null)) return null;
   const fee = d.poolQuote?.state === "ok" && d.poolQuote.feeRate != null ? pctAbs(d.poolQuote.feeRate * 1e4) : "—";
   const onchainLine = d.onchain
-    ? [
-        d.judgement?.verdict === "in band" ? t("tok.band.onchainInline") : (d.deviationBps ?? 0) > 0 ? t("tok.band.onchainPremium") : t("tok.band.onchainDiscount"),
-        d.onchainNote === "between" ? t("pq.note.between", { fee }) : null,
-        d.onchainNote === "within" ? t("pq.note.within") : null,
-        d.onchainNote === "routed-closer" ? t("pq.note.routedCloser") : null,
-      ].filter(Boolean).join(" ")
+    ? [d.onchainNote === "between" ? t("pq.note.between", { fee }) : null, d.onchainNote === "within" ? t("pq.note.within") : null, d.onchainNote === "routed-closer" ? t("pq.note.routedCloser") : null].filter(Boolean).join(" ")
     : null;
   const line =
-    onchainLine ??
-    (d.quoteCheck?.state === "differ"
-      ? t("q.differNote", { n: pctAbs(poolDev) })
-      : d.quoteCheck?.state === "confirmed"
-        ? t("tok.band.confirmed")
-        : d.quoteCheck?.state === "unconfirmed"
-          ? t("tok.band.unconfirmed")
-          : null);
-  const aria = t("tok.band.aria", { q: quoteDev === null ? "—" : pct(quoteDev), p: poolDev === null ? "—" : pct(poolDev), b: pctAbs(band) });
+    onchainLine ||
+    (d.quoteCheck?.state === "confirmed" ? t("tok.band.confirmed") : d.quoteCheck?.state === "unconfirmed" ? t("tok.band.unconfirmed") : null);
   return (
-    <div className="bigband">
-      {line && <div className="verdict-line">{line}</div>}
-      <div className="scale" role="img" aria-label={aria}>
-        <span className="track" />
-        <span className="zone" />
-        <span className="mid" />
-        {rtSeg !== null && <span className="seg routed" style={{ left: `${rtSeg.left}%`, width: `${rtSeg.width}%` }} />}
-        {pqSeg !== null && <span className="seg pq" style={{ left: `${pqSeg.left}%`, width: `${pqSeg.width}%` }} />}
-        {pp !== null && <span className="pt pool" style={{ left: `${pp}%` }} />}
-      </div>
-      <div className="legend">
-        <span><i className="z" />{t("tok.band.legendZ")}</span>
-        {pqSeg !== null && <span><i className="pq" />{t("tok.band.legendPQ")}</span>}
-        {rtSeg !== null && <span><i className="rt" />{t("tok.band.legendRT")}</span>}
-        <span><i className="p" />{t("tok.band.legendLT")}</span>
-      </div>
+    <>
+      {line && <p className="notes">{line}</p>}
       {d.judgement && (
         <p className="notes">
           {t("tok.conf", {
@@ -181,9 +136,10 @@ function BigBand({ d, tt }: { d: TokenDetail; tt: TT }) {
           })}
         </p>
       )}
-    </div>
+    </>
   );
 }
+
 
 export default function TokenPage({ params }: { params: Promise<{ ticker: string }> }) {
   const tt = useT();
@@ -220,6 +176,16 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
   const m = d?.multiplier ?? null;
   const label = d?.judgement ? (d.sustain?.state === "watching" ? "Watching" : verdictLabel(d.judgement.verdict, d.deviationBps)) : null;
   const poolPriceShown = ref && d && d.poolDeviationBps !== null ? ref.price * (1 + d.poolDeviationBps / 1e4) : null;
+  // 結論の一文（チップの直下）。Watching・Not comparable・Warming up・Pool and quote differ は、既存の注記の文をそのまま出す
+  const concl =
+    d && !d.refUnavailable && d.judgement
+      ? conclusionOf(
+          t,
+          tr,
+          { verdict: d.judgement.verdict, sustain: d.sustain, deviationBps: d.deviationBps, poolDeviationBps: d.poolDeviationBps ?? d.deviationBps, bandBps: d.judgement.bandBps, why: d.judgement.why },
+          d.sustain?.state === "watching" ? watchText(t, d.sustain) : null,
+        )
+      : null;
   return (
     <main>
       <div className="head-row">
@@ -246,6 +212,7 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
       {!d && !err && !notice && !missing && <p className="dim">{t("tok.loading")}</p>}
       {d && (
         <>
+          {concl && <p className={`conclusion ${concl.kind}`} data-testid="conclusion">{concl.text}</p>}
           <p className="sub" title={d.mint}>
             {t("tok.mint")} <span translate="no">{d.mint.slice(0, 8)}…{d.mint.slice(-6)}</span> · <Term t="Multiplier" /> {m ? m.effective.toFixed(5) : "—"}
             {m?.pending && m.next ? (
@@ -255,11 +222,6 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             )}
             {" · "}{t("common.updated", { t: hhmm(d.asOf) })}{d.stale && ` ${t("tok.refreshFailed")}`}
           </p>
-          {d.comparedAt !== null && ref && (
-            <p className="notes" data-testid="compared-at">{t("common.comparedAt", { t: hhmm(d.comparedAt), n: Math.max(0, Math.round((d.asOf - d.comparedAt) / 60)) })}</p>
-          )}
-          {d.sustain?.state === "watching" && <p className="notes"><WatchNote s={d.sustain} /></p>}
-          {d.judgement?.verdict === "not comparable" && d.judgement.why && <p className="warn">{tr(d.judgement.why)}</p>}
 
           {d.refUnavailable ? (
             <p className="warn">{t("tok.noVerdict")}</p>
@@ -283,7 +245,8 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
                 />
               </div>
               {d.listedRoute === false && <p className="dim">{t("tok.routeNote")}</p>}
-              <BigBand d={d} tt={tt} />
+              <PriceNow d={d} tt={tt} comparedAt={d.comparedAt !== null && ref ? t("common.comparedAt", { t: hhmm(d.comparedAt), n: Math.max(0, Math.round((d.asOf - d.comparedAt) / 60)) }) : null} />
+              <DetailNotes d={d} tt={tt} />
               {d.history && <TokenEpisodes episodes={d.history.episodes} />}
               {d.history && <DevChart history={d.history} />}
               <Depth d={d} tt={tt} />

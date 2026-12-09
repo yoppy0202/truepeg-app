@@ -9,6 +9,7 @@ import { Spark } from "@/app/spark";
 import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
 import { TokenCell } from "@/app/tokenCell";
+import { Term } from "@/app/tip";
 import { WithinBand, bandAria } from "@/app/withinBand";
 import { gapCells, isChecking, labelOf, liquidityProgress, quoteAgeMin, summarizeChecking } from "@/lib/boardView";
 import { limitNotice } from "@/lib/limitNotice";
@@ -95,16 +96,18 @@ function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
   const nc = labelOf(r) === "Not comparable";
   const a = bandAria(r.deviationBps, r.bandBps);
   const inside = labelOf(r) === "In line";
-  // onchain の行: Pool quote = Sell〜Buy の線分、経路の見積もり = 細い破線の線分（取れていれば）、プール価格（最後の約定）= 小さな点
-  if (r.onchain && !nc && r.reference && r.poolQuote?.state === "ok") {
-    const ref = r.reference.price;
-    const dev = (v: number | null | undefined) => (v ? (v / ref - 1) * 1e4 : null);
-    const rq = r.quote && (r.quote.state === "confirmed" || r.quote.state === "differ") ? { sellBps: dev(r.quote.sellPerShare), buyBps: dev(r.quote.buyPerShare) } : null;
-    return <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteSides={{ sellBps: dev(r.poolQuote.sellPerShare), buyBps: dev(r.poolQuote.buyPerShare) }} routedSides={rq} bandBps={r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
+  const ref = r.reference?.price ?? null;
+  const dev = (v: number | null | undefined) => (v && ref ? (v / ref - 1) * 1e4 : null);
+  const label = t(inside ? "board.within.aria" : "board.within.ariaOut", a);
+  // 太い線 = このプールで売る価格〜買う価格。Pool quote（onchain の行）があればそれ。無く、経路の見積もりの Sell・Buy だけがある行（confirmed・differ）は、その値を太い線として描く。
+  // 経路の見積もりの破線は Board には描かない（詳細ページで文として読める）。プール価格（最後の約定）= 小さな点
+  if (r.onchain && !nc && ref && r.poolQuote?.state === "ok") {
+    return <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteSides={{ sellBps: dev(r.poolQuote.sellPerShare), buyBps: dev(r.poolQuote.buyPerShare) }} bandBps={r.bandBps} label={label} labelNone={t("board.within.none")} />;
   }
-  // Differ: 点を 2 つ（プール = 塗り、見積もり = 中抜き）
-  const quoteDev = labelOf(r) === "Differ" ? (r.quote?.midDeviationBps ?? null) : null;
-  return <WithinBand hollow={isChecking(r)} quoteDeviationBps={quoteDev} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={t(inside ? "board.within.aria" : "board.within.ariaOut", a)} labelNone={t("board.within.none")} />;
+  if (!nc && ref && r.quote && (r.quote.state === "confirmed" || r.quote.state === "differ") && r.quote.sellPerShare != null && r.quote.buyPerShare != null) {
+    return <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteSides={{ sellBps: dev(r.quote.sellPerShare), buyBps: dev(r.quote.buyPerShare) }} bandBps={r.bandBps} label={label} labelNone={t("board.within.none")} />;
+  }
+  return <WithinBand hollow={isChecking(r)} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={label} labelNone={t("board.within.none")} />;
 }
 
 function PerShare({ r, t }: { r: BoardRow; t: T["t"] }) {
@@ -181,7 +184,7 @@ function BoardTable({ rows, tt }: { rows: BoardRow[]; tt: T }) {
             <th scope="col">{t("board.col.perShare")}</th>
             <th scope="col">{t("board.col.ref")}</th>
             <th scope="col">{t("board.col.vs")}</th>
-            <th scope="col">{t("board.col.within")}</th>
+            <th scope="col"><Term t="Within band" /></th>
             <th scope="col" className="left">{t("board.col.verdict")}</th>
             <th scope="col">{t("board.col.liq")}</th>
             <th scope="col">{t("board.col.mult")}</th>

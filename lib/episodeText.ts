@@ -78,9 +78,13 @@ export function pointLabel(t: Tr, p: HistPoint, episodes: readonly Episode[]): s
   return e && !e.sustained && !e.ongoing ? t("dev.label.brief") : t("v.watching");
 }
 
-/** 選んだ点の値を 1 行にした文（グラフの上の固定の 1 行と、読み上げ） */
+/** 選んだ点の値を 1 行にした文（グラフの上の固定の 1 行と、読み上げ）: 「15:12 UTC · Sell −0.12% · Buy +0.18% · band ±0.20% · In line」 */
 export function pointText(t: Tr, p: HistPoint, episodes: readonly Episode[]): string {
   if (p.s === "na") return t("dev.val.na", { t: hhmm(p.t), why: p.why ?? "—" });
-  const base = t("dev.val", { t: hhmm(p.t), label: pointLabel(t, p, episodes), dev: p.dev === null ? "—" : pct(p.dev), band: p.band === null ? "—" : pctAbs(p.band) });
-  return p.sell !== null && p.buy !== null ? base + t("dev.val.pq", { s: pct(p.sell), b: pct(p.buy) }) : base;
+  const label = pointLabel(t, p, episodes);
+  const band = p.band === null ? "—" : pctAbs(p.band);
+  // Pool quote を計算した回は「Sell・Buy・幅・状態」、無い回は「プール価格の差・幅・状態」
+  return p.sell !== null && p.buy !== null
+    ? t("dev.val.pq", { t: hhmm(p.t), s: pct(p.sell), b: pct(p.buy), band, label })
+    : t("dev.val", { t: hhmm(p.t), dev: p.dev === null ? "—" : pct(p.dev), band, label });
 }
