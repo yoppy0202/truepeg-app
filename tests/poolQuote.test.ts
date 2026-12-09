@@ -76,6 +76,22 @@ describe("Pool quote の計算（固定データ・RPC は置き換え）", () =
     expect(out.q.midPerShare).toBeCloseTo((sell + buy) / 2, 8);
     expect(out.q.ticksCrossed).toEqual({ sell: s.ticksCrossed, buy: b.ticksCrossed });
   });
+  it("一覧用の計算（depth なし）: すでに読んだ口座だけで ±1% の深さが決まるなら一緒に返す。RPC は増えず、深さ入り（depth: true）の値と同じ。決まらなければ入れない", async () => {
+    const p = pool("NVDAx");
+    install(p);
+    const quick = await computePoolQuote(target(p), false);
+    expect(quick.ok).toBe(true);
+    if (!quick.ok) return;
+    expect(mock.calls).toHaveLength(2); // 深さのために読み足していない
+    expect(quick.q.depth).toBeUndefined(); // 表（±1・5・10%）は付けない
+    expect(quick.q.within1pct).toBeDefined();
+    if (quick.q.within1pct) {
+      expect(quick.q.within1pct.atLeast).toBe(false);
+      mock.calls = [];
+      const full = await computePoolQuote(target(p), true);
+      if (full.ok && full.q.within1pct && !full.q.within1pct.atLeast) expect(quick.q.within1pct.usd).toBeCloseTo(full.q.within1pct.usd, 4);
+    }
+  });
   it("2 回目: 前回使った配列を同じ読み取りに入れて、RPC は 1 回だけ（設定・mint はキャッシュ）", async () => {
     const p = pool("NVDAx");
     install(p);

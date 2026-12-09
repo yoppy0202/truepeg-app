@@ -6,12 +6,15 @@ Is this tokenized stock priced right? Corrected prices for tokenized stocks on S
 
 > Screenshots go in `docs/screenshots/` (add `board.png`, `check.png` before submission).
 
-The same tokenized stock can show different prices on different sites. Three things cause most of it, and none of them is the stock moving:
+## What makes it different
 
-1. **Dividend / split multipliers.** xStocks are Token-2022 tokens with a `scaledUiAmountConfig` extension. One token is not one share: the onchain multiplier says how many shares one token represents. After a 10-for-1 split of NFLX the raw pool price was about $600 while the stock traded near $60.
-2. **Stale reference prices.** US markets are closed most of the week, so a comparison against the underlying often uses a closing price that is hours or days old.
-3. **Look-alike tokens and empty pools.** Searching by name returns fake tokens (a "BRK.Bx" pool with $4.9M of liquidity priced at $0.01). And a pool can show large liquidity while holding almost nothing.
+A premium on a tokenized stock is easy to misread. Three things fool most comparisons, and none of them is the stock moving. TruePeg is built around them:
 
+1. **The multiplier.** One token is not always one share: dividends and splits change the onchain multiplier (Token-2022 `scaledUiAmountConfig`). Ignore it and STRCx looks 10.9% above the stock (2026-12-03: pool $109.48, multiplier 1.10916, reference $98.69); corrected, the gap is about +0.02%. TruePeg divides every pool price by the *effective* multiplier.
+2. **The time lag.** The reference price is about 10 minutes old, so comparing it with the pool price *now* turns a gap that closes in minutes into a "premium". TruePeg compares the two at the same time, and shows Premium / Discount only for a gap that stayed outside the confidence range for 10 minutes or more.
+3. **The apparent liquidity.** Reported liquidity can be far larger than what sits near the price: TSLAx showed $1.9M on 2026-12-09, but moving the price 1% takes about $25k. Estimating a concentrated-liquidity pool with the constant-product formula (x·y=k) misjudges slippage badly, so TruePeg computes it from the pool's state.
+
+Also: look-alike tokens are never used (searching by name returns fakes, such as a "BRK.Bx" pool with $4.9M of liquidity priced at $0.01).
 TruePeg divides each pool price by the *effective* onchain multiplier, compares it with 24/7 perpetual futures, and tells you when a gap is too small to be real. Tokens are built from CoinGecko's RWA list (issuer xStocks, Solana mint starting with `Xs`); look-alike tokens are never used.
 
 **Reference price ± confidence.** The reference price is the median of the 5 most-traded perpetual futures that traded in the last 15 minutes. The confidence range is `max(0.20%, spread across those 5 markets) + time-match uncertainty`. Futures on different venues differ by up to about 0.2%, and futures are not the spot price. The range never goes below 0.20%. CoinGecko republishes each futures row about every 10 minutes, so the reference is up to about 10 minutes older than the live pool price (shown as *Quote age*). The time-match uncertainty is how far the pool price moved between the price samples on either side of the reference time (see *Compared at the same time*). The old "quote age effect" estimate (from the pool's m5 / m15 / m30 price changes) is gone. If the range exceeds 3%, the row is Not comparable (`fast market: prices are moving too quickly to compare`).
@@ -91,6 +94,7 @@ Environment variables are read on the server only and are never sent to the brow
 | `COINGECKO_API_KEY` | CoinGecko Pro API key (sent as the `x-cg-pro-api-key` header). Required |
 | `SOLANA_RPC_URL` | Solana RPC endpoint. Defaults to the public endpoint (rate-limited) |
 | `CG_DAILY_LIMIT` | Optional. Max CoinGecko calls per UTC day. Default 3,000 in development and 6,000 in production |
+| `SITE_URL` | Public URL of the site (`https://truepeg.onrender.com` in `render.yaml`). The base for the absolute OGP image URL (`metadataBase`); read at build time, not a secret. If unset, the build prints a `metadataBase` warning and the image URL points at localhost |
 | `CLIENT_IP_HEADER` | Optional. On Render set `cf-connecting-ip`: the header that carries the visitor address (Render sits behind Cloudflare, per community reports; not in the official docs and not yet confirmed on a real deployment). Do not set it anywhere else: where requests can reach the app without passing through Cloudflare, a visitor can forge this header |
 | `TRUSTED_PROXY_HOPS` | Optional. How many proxies in front of the app append to `X-Forwarded-For` (default 1). Rate limits use the client address that the last trusted proxy appended, never a value the visitor sent |
 | `NODE_VERSION` | Render only (set in `render.yaml`, value `20`). Not read by the app |

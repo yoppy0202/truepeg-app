@@ -11,6 +11,26 @@ const k = (n: number) => `$${n.toLocaleString("en-US")}`;
 export function MethodJa() {
   return (
     <>
+      <section className="fool" aria-labelledby="fool-h">
+        <h2 id="fool-h">よくある 3 つの見誤り</h2>
+        <div className="fool-grid">
+          <article className="fool-card">
+            <h3>1. 倍率</h3>
+            <p>トークン 1 枚が株 1 株とは限りません。配当や分割でチェーン上の倍率が変わり、それを掛けないプール価格は、その倍率の分だけずれて見えます。TruePeg は、すべてのプール価格をまず有効な倍率で割ります。</p>
+            <p className="fool-eg"><strong>実例（STRCx、2026-12-03）:</strong>プール価格 $109.48、倍率 1.10916、参照 $98.69。倍率を無視すると株より 10.9% 高く見えますが、補正すると差は約 +0.02% です。</p>
+          </article>
+          <article className="fool-card">
+            <h3>2. 時刻のずれ</h3>
+            <p>参照価格は約10分古いものです。いまのプール価格と比べると、数分で消えるずれが割高・割安に見えます。TruePeg は同じ時刻どうしで比べ、10分続いたものだけを割高・割安として出します。</p>
+            <p className="fool-eg"><strong>実例（2026-12-09）:</strong>範囲外になって 1分に満たない銘柄が一覧に 4 つありました。4 つとも「観察中」で、割高・割安とは呼びませんでした。</p>
+          </article>
+          <article className="fool-card">
+            <h3>3. 見かけの流動性</h3>
+            <p>表示の流動性が大きくても、価格の近くにあるのはごくわずか、ということがあります。集中流動性のプールを定積の式（x·y=k）で見積もると、滑りを大きく見誤ります。TruePeg はプールの実際の状態から計算します。</p>
+            <p className="fool-eg"><strong>実例（TSLAx、2026-12-09）:</strong>表示の流動性は $1.9M ですが、価格を 1% 動かすのに要るのは約 $25k です。</p>
+          </article>
+        </div>
+      </section>
       <h2>対象のトークン</h2>
       <p>
         トークンは CoinGecko の RWA 一覧（発行元が xStocks で、Solana のミントが Xs で始まるもの）から取ります。流動性が {k(MIN_RESERVE_USD)} 以上の USD 建てのプールがあるトークンを表示します。名前を似せただけのトークンは使いません。

@@ -9,6 +9,7 @@ export type Tr = (key: Key, vars?: Record<string, string | number>) => string;
 /** 続いた時間（「25 min」「3h 10m」。日本語は「25 分」「3時間10分」） */
 export const durationText = (t: Tr, sec: number): string => {
   const m = Math.max(0, Math.floor(sec / 60));
+  if (m < 1) return t("dur.lt1");
   return m >= 60 ? t("dur.hm", { h: Math.floor(m / 60), m: m % 60 }) : t("dur.min", { n: m });
 };
 

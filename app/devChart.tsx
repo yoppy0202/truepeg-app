@@ -8,11 +8,11 @@ import { RANGES, naSpans, nearest, runs, windowOf, type RangeH } from "@/lib/dev
 import { durationText, episodeItem, pointLabel, pointText } from "@/lib/episodeText";
 import type { TokenHistory } from "@/lib/episodes";
 import { hhmm, pct, pctAbs } from "@/lib/format";
-import { SHORT_RECORD_SEC, axisPct, chartSummary, episodesWithNow, hasPoolQuote, quoteSegments, shadeLabel, shadeSustained, spreadLabels, withNow, yRange, type NowObs } from "@/lib/readable";
+import { SHORT_RECORD_SEC, axisPct, chartSummary, episodesWithNow, hasPoolQuote, quoteSegments, shadeLabel, shadeSustained, endLayout, spreadLabels, withNow, yRange, type NowObs } from "@/lib/readable";
 
 const H_FULL = 260;
 const H_SHORT = 150; // 記録が 30 分未満のときは縦に間延びしないよう低くする
-const PAD = { l: 46, r: 78, t: 24, b: 28 };
+const PAD0 = { l: 46, t: 24, b: 28 };
 const CHAR = 6.6; // 12px の文字 1 つの幅のおおよそ（区間の文字が入るかの判定用）
 const r1 = (v: number) => Math.round(v * 10) / 10; // サーバーとブラウザで同じ SVG にするため丸める
 const halo = { stroke: "var(--bg)", strokeWidth: 4, paintOrder: "stroke" } as const;
@@ -28,7 +28,8 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
   const root = useRef<HTMLElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const focused = useRef(false);
-  const W = Math.max(useWidth(root, 420), 300);
+  const box = useRef<HTMLDivElement | null>(null); // カードの内側の幅を測る（カードの余白のぶん、外側の幅より狭い）
+  const W = Math.max(useWidth(box, 420), 280);
   // 最新の点は、上の表と同じ観測（参照の時刻に引き戻した Sell_ref・Buy_ref）にする。表のほうが新しければ、その観測を最新の点として足す
   const points = useMemo(() => withNow(history.points, now), [history.points, now]);
   const episodes = useMemo(() => episodesWithNow(history.episodes, now?.devBps ?? null), [history.episodes, now]);
@@ -37,38 +38,9 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
   const H = recordSec0 < SHORT_RECORD_SEC ? H_SHORT : H_FULL;
   const Rb = useMemo(() => yRange(pts), [pts]);
 
-  const IW = W - PAD.l - PAD.r;
-  const IH = H - PAD.t - PAD.b;
-  const span = Math.max(t1 - t0, 60);
-  const x = (s: number) => r1(PAD.l + ((s - t0) / span) * IW);
-  const y = (bps: number) => r1(PAD.t + IH / 2 - (bps / Rb) * (IH / 2));
-
-  if (pts.length === 0 || history.sinceSec === null) {
-    return (
-      <section ref={root} className="card devchart" aria-label={t("dev.title")}>
-        <div className="card-head"><h2>{t("dev.title")}</h2></div>
-        <p className="dim">{t("dev.empty")}</p>
-      </section>
-    );
-  }
-
-  const bandRuns = runs(pts, (p) => (p.s === "na" ? null : p.band));
-  const bandPath = bandRuns
-    .map((r) => "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L") + " L" + [...r].reverse().map((q) => `${x(q.t)} ${y(-q.v)}`).join(" L") + " Z")
-    .join(" ");
+  // 線の右端の直接ラベル: 最新の Pool quote の Buy・Sell（無いプールはプール価格）。右の余白は、いちばん長いラベルが入る幅を取る。幅が狭いときは図の下の 1 行に出す
   const withQuote = hasPoolQuote(pts);
   const segs = quoteSegments(pts);
-  // プール価格（同じ時刻、参照との差）の線は常に描く（範囲内の銘柄でも途切れない）。Pool quote を計算した回は、売り〜買いの幅を薄い塗りで重ねる（線は引かない）
-  const devPath = runs(pts, (p) => (p.s === "na" ? null : p.dev))
-    .map((r) => (r.length === 1 ? `M${x(r[0].t) - 1} ${y(r[0].v)} L${x(r[0].t) + 1} ${y(r[0].v)}` : "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L")))
-    .join(" ");
-  const shades = shadeSustained(episodes, t0, t1);
-  const nas = naSpans(pts, t1);
-  const ticks = [-Rb, -Rb / 2, 0, Rb / 2, Rb];
-  const xMid = t0 + span / 2;
-  const bandNow = [...pts].reverse().find((p) => p.s !== "na" && p.band !== null)?.band ?? null;
-
-  // 線の右端の直接ラベル: 最新の Pool quote の Buy・Sell（無いプールはプール価格）。重なるときは上下にずらす
   const lastQ = segs.length ? segs[segs.length - 1][segs[segs.length - 1].length - 1] : null;
   const lastDev = [...pts].reverse().find((p) => p.s !== "na" && p.dev !== null) ?? null;
   const ends: { text: string; v: number }[] = withQuote && lastQ
@@ -79,6 +51,42 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
     : lastDev && lastDev.dev !== null
       ? [{ text: t("chart.end.pool", { v: pct(lastDev.dev) }), v: lastDev.dev }]
       : [];
+  const endLay = endLayout(ends.map((e) => e.text), W);
+  const PAD = { ...PAD0, r: endLay.padR };
+  const IW = W - PAD.l - PAD.r;
+  const IH = H - PAD.t - PAD.b;
+  const span = Math.max(t1 - t0, 60);
+  const x = (s: number) => r1(PAD.l + ((s - t0) / span) * IW);
+  const y = (bps: number) => r1(PAD.t + IH / 2 - (bps / Rb) * (IH / 2));
+
+  if (pts.length === 0 || history.sinceSec === null) {
+    return (
+      <section ref={root} className="card devchart" aria-label={t("dev.title")}>
+        <div ref={box} className="w-probe" aria-hidden="true" />
+        <div className="card-head"><h2>{t("dev.title")}</h2></div>
+        <p className="dim">{t("dev.empty")}</p>
+      </section>
+    );
+  }
+
+  const bandRuns = runs(pts, (p) => (p.s === "na" ? null : p.band));
+  const bandPath = bandRuns
+    .map((r) => "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L") + " L" + [...r].reverse().map((q) => `${x(q.t)} ${y(-q.v)}`).join(" L") + " Z")
+    .join(" ");
+  // プール価格（同じ時刻、参照との差）の線は常に描く（範囲内の銘柄でも途切れない）。Pool quote を計算した回は、売り〜買いの幅を薄い塗りで重ねる（線は引かない）
+  const devPath = runs(pts, (p) => (p.s === "na" ? null : p.dev))
+    .map((r) => (r.length === 1 ? `M${x(r[0].t) - 1} ${y(r[0].v)} L${x(r[0].t) + 1} ${y(r[0].v)}` : "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L")))
+    .join(" ");
+  const bandEdges = bandRuns.flatMap((r) => [
+    "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L"),
+    "M" + r.map((q) => `${x(q.t)} ${y(-q.v)}`).join(" L"),
+  ]);
+  const shades = shadeSustained(episodes, t0, t1);
+  const nas = naSpans(pts, t1);
+  const ticks = [-Rb, -Rb / 2, 0, Rb / 2, Rb];
+  const xMid = t0 + span / 2;
+  const bandNow = [...pts].reverse().find((p) => p.s !== "na" && p.band !== null)?.band ?? null;
+
   const endYs = spreadLabels(ends.map((e) => y(e.v)), 15);
   // 右端の最新の点: プール価格の線の最後の点
   const lastRun = runs(pts, (p) => (p.s === "na" ? null : p.dev)).at(-1);
@@ -110,6 +118,7 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
 
   return (
     <section ref={root} className="card devchart" aria-label={t("dev.title")}>
+      <div ref={box} className="w-probe" aria-hidden="true" />
       <div className="card-head">
         <h2>{t("dev.title")}</h2>
         <div className="seg" role="group" aria-label={t("dev.range")}>
@@ -155,7 +164,8 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
             </g>
           ))}
           <g clipPath="url(#dev-clip)">
-            <path d={bandPath} fill="var(--band)" />
+            <path d={bandPath} fill="var(--band)" opacity="0.55" />
+            {bandEdges.map((d, i) => <path key={`be${i}`} d={d} fill="none" stroke="var(--ok)" strokeWidth="1" opacity="0.7" />)}
             {shades.map((s, i) => (
               <rect key={`s${i}`} x={x(s.a)} y={PAD.t} width={Math.max(2, r1(x(s.b) - x(s.a)))} height={IH} fill={s.dir > 0 ? "var(--warn)" : "var(--disc)"} opacity={0.16} />
             ))}
@@ -189,7 +199,7 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
           )}
           {nas.length > 0 && <text x={x(nas[0][0]) + 3} y={PAD.t + IH - 6} fontSize="12" fill="var(--muted)" {...halo}>{t("chart.na")}</text>}
           {endPt && <circle cx={x(endPt.t)} cy={y(endPt.v)} r="4" fill="var(--fg)" stroke="var(--card)" strokeWidth="2" />}
-          {ends.map((e, i) => (
+          {endLay.inside && ends.map((e, i) => (
             <g key={`e${i}`}>
               <text x={W - PAD.r + 8} y={Math.min(Math.max(endYs[i], PAD.t + 6), PAD.t + IH) + 4} fontSize="12" fontWeight="600" fill="var(--fg)">{e.text}</text>
             </g>
@@ -212,6 +222,9 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
           )}
         </svg>
       </div>
+      {!endLay.inside && ends.length > 0 && (
+        <p className="end-line" data-testid="end-line">{t("chart.end.latest", { v: ends.map((e) => e.text).reverse().join(" / ") })}</p>
+      )}
       <p className="k legend" data-testid="chart-legend">{t("dev.legend")}</p>
       <details className="chart-table">
         <summary>{t("dev.table")}</summary>

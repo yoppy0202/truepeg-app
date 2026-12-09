@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { translate } from "@/lib/i18n";
 import type { Tr } from "@/lib/episodeText";
 import type { HistPoint } from "@/lib/episodes";
-import { chartSummary, confLine, episodesWithNow, priceTable, quoteSegments, rawNowLine, scaleLabels, withNow } from "@/lib/readable";
+import { chartSummary, confLine, endLayout, episodesWithNow, priceTable, quoteSegments, rawNowLine, scaleLabels, scaleLayout, textWidth12, withNow } from "@/lib/readable";
 
 const en: Tr = (k, v) => translate("en", k, v);
 const ja: Tr = (k, v) => translate("ja", k, v);

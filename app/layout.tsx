@@ -8,9 +8,16 @@ import "./globals.css";
 // ビルド時に取り込んで自分のサーバーから配る（実行時に Google へは問い合わせない）
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 
+const TITLE = "TruePeg — is that premium real?";
+const DESCRIPTION = "Per-share price of Solana tokenized stocks, corrected by the onchain multiplier and shown with a confidence range. Read-only; no wallet connection.";
+
 export const metadata: Metadata = {
-  title: { default: "TruePeg — is that premium real?", template: "%s · TruePeg" },
-  description: "Per-share price of Solana tokenized stocks, corrected by the onchain multiplier and shown with a confidence range. Read-only; no wallet connection.",
+  // 公開 URL が決まったら SITE_URL（サーバー側の環境変数）に入れる。入れるまで、OGP の画像は相対のまま
+  ...(process.env.SITE_URL ? { metadataBase: new URL(process.env.SITE_URL) } : {}),
+  title: { default: TITLE, template: "%s · TruePeg" },
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "TruePeg", title: TITLE, description: DESCRIPTION, images: [{ url: "/og.png", width: 1200, height: 630, alt: "TruePeg — is that premium real?" }] },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION, images: ["/og.png"] },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
