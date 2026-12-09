@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { usePrefs, useT } from "@/app/i18n";
+import { HeaderStatus } from "@/app/status";
 import { LANGS, LANG_NAMES, type Lang } from "@/lib/i18n";
 import { THEMES } from "@/lib/theme";
 
@@ -29,6 +30,7 @@ export function Header() {
             <Link key={l.href} href={l.href} aria-current={current(l.href) ? "page" : undefined}>{t(l.key)}</Link>
           ))}
         </nav>
+        <HeaderStatus />
         <div className="tools">
           <div className="seg" role="group" aria-label={t("theme.label")}>
             {THEMES.map((v) => (

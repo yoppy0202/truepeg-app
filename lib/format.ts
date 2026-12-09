@@ -1,6 +1,15 @@
 export const usd = (x: number | null | undefined, d = 2) =>
   x == null ? "—" : x.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: d, maximumFractionDigits: d });
 
+/** 短い金額（$1.89M・$311k・$900）。表の小さなセル用 */
+export const usdCompact = (x: number | null | undefined) => {
+  if (x == null || !Number.isFinite(x)) return "—";
+  if (x >= 1e6) return `$${(x / 1e6).toFixed(2)}M`;
+  if (x >= 1e4) return `$${Math.round(x / 1e3)}k`;
+  if (x >= 1e3) return `$${(x / 1e3).toFixed(1)}k`;
+  return `$${Math.round(x)}`;
+};
+
 /** 符号つきの % 表示（小数 2 桁、マイナスは U+2212）。入力は内部の単位（1/100 %）。丸めて 0 になるときは符号を付けない */
 export const pct = (internal: number | null | undefined) => {
   if (internal == null || !Number.isFinite(internal)) return "—";

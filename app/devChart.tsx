@@ -45,8 +45,8 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
 
   if (pts.length === 0 || history.sinceSec === null) {
     return (
-      <section ref={root} className="devchart" aria-label={t("dev.title")}>
-        <h3>{t("dev.title")}</h3>
+      <section ref={root} className="card devchart" aria-label={t("dev.title")}>
+        <div className="card-head"><h2>{t("dev.title")}</h2></div>
         <p className="dim">{t("dev.empty")}</p>
       </section>
     );
@@ -58,11 +58,10 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
     .join(" ");
   const withQuote = hasPoolQuote(pts);
   const segs = quoteSegments(pts);
-  const devPath = withQuote
-    ? ""
-    : runs(pts, (p) => (p.s === "na" ? null : p.dev))
-        .map((r) => (r.length === 1 ? `M${x(r[0].t) - 1} ${y(r[0].v)} L${x(r[0].t) + 1} ${y(r[0].v)}` : "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L")))
-        .join(" ");
+  // プール価格（同じ時刻、参照との差）の線は常に描く（範囲内の銘柄でも途切れない）。Pool quote を計算した回は、売り〜買いの幅を薄い塗りで重ねる（線は引かない）
+  const devPath = runs(pts, (p) => (p.s === "na" ? null : p.dev))
+    .map((r) => (r.length === 1 ? `M${x(r[0].t) - 1} ${y(r[0].v)} L${x(r[0].t) + 1} ${y(r[0].v)}` : "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L")))
+    .join(" ");
   const shades = shadeSustained(episodes, t0, t1);
   const nas = naSpans(pts, t1);
   const ticks = [-Rb, -Rb / 2, 0, Rb / 2, Rb];
@@ -81,6 +80,9 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
       ? [{ text: t("chart.end.pool", { v: pct(lastDev.dev) }), v: lastDev.dev }]
       : [];
   const endYs = spreadLabels(ends.map((e) => y(e.v)), 15);
+  // 右端の最新の点: プール価格の線の最後の点
+  const lastRun = runs(pts, (p) => (p.s === "na" ? null : p.dev)).at(-1);
+  const endPt = lastRun ? lastRun[lastRun.length - 1] : null;
 
   const at = (clientX: number): number | null => {
     const el = svgRef.current;
@@ -107,14 +109,16 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
   const brief = episodes.filter((e) => !e.sustained);
 
   return (
-    <section ref={root} className="devchart" aria-label={t("dev.title")}>
-      <h3>{t("dev.title")}</h3>
-      <p className="chart-summary" data-testid="chart-summary">{chartSummary(t, range, episodes, t0, t1, { recordSec, comparable: pts.some((p) => p.s !== "na") })}</p>
-      <div className="seg" role="group" aria-label={t("dev.range")}>
-        {RANGES.map((r) => (
-          <button key={r} type="button" aria-pressed={range === r} onClick={() => { setRange(r); setActive(null); }}>{r}h</button>
-        ))}
+    <section ref={root} className="card devchart" aria-label={t("dev.title")}>
+      <div className="card-head">
+        <h2>{t("dev.title")}</h2>
+        <div className="seg" role="group" aria-label={t("dev.range")}>
+          {RANGES.map((r) => (
+            <button key={r} type="button" aria-pressed={range === r} onClick={() => { setRange(r); setActive(null); }}>{r}h</button>
+          ))}
+        </div>
       </div>
+      <p className="chart-summary" data-testid="chart-summary">{chartSummary(t, range, episodes, t0, t1, { recordSec, comparable: pts.some((p) => p.s !== "na") })}</p>
       <p className="chart-value" role="status" aria-live="polite">{a ? pointText(t, a, episodes) : t("dev.hint")}</p>
       <div
         className="chart-scroll"
@@ -168,12 +172,10 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
               ) : (
                 <g key={`q${i}`}>
                   <path d={"M" + s.map((q) => `${x(q.t)} ${y(q.buy)}`).join(" L") + " L" + [...s].reverse().map((q) => `${x(q.t)} ${y(q.sell)}`).join(" L") + " Z"} fill="var(--fg)" opacity="0.14" />
-                  <path d={"M" + s.map((q) => `${x(q.t)} ${y(q.buy)}`).join(" L")} fill="none" stroke="var(--fg)" strokeWidth="1.75" strokeLinejoin="round" />
-                  <path d={"M" + s.map((q) => `${x(q.t)} ${y(q.sell)}`).join(" L")} fill="none" stroke="var(--fg)" strokeWidth="1.75" strokeLinejoin="round" strokeDasharray="5 3" />
                 </g>
               ),
             )}
-            {devPath && <path d={devPath} fill="none" stroke="var(--fg)" strokeWidth="1.75" strokeLinejoin="round" />}
+            {devPath && <path d={devPath} fill="none" stroke="var(--fg)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
           </g>
           {shades.map((s, i) => {
             const w = x(s.b) - x(s.a);
@@ -186,9 +188,9 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
             <text x={PAD.l + 4} y={Math.max(PAD.t + 11, y(bandNow) - 4)} fontSize="12" fill="var(--ok)" {...halo}>{t("chart.band", { b: pctAbs(bandNow) })}</text>
           )}
           {nas.length > 0 && <text x={x(nas[0][0]) + 3} y={PAD.t + IH - 6} fontSize="12" fill="var(--muted)" {...halo}>{t("chart.na")}</text>}
+          {endPt && <circle cx={x(endPt.t)} cy={y(endPt.v)} r="4" fill="var(--fg)" stroke="var(--card)" strokeWidth="2" />}
           {ends.map((e, i) => (
             <g key={`e${i}`}>
-              <circle cx={x(t1)} cy={y(e.v)} r="3" fill="var(--fg)" />
               <text x={W - PAD.r + 8} y={Math.min(Math.max(endYs[i], PAD.t + 6), PAD.t + IH) + 4} fontSize="12" fontWeight="600" fill="var(--fg)">{e.text}</text>
             </g>
           ))}
@@ -210,9 +212,7 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
           )}
         </svg>
       </div>
-      <p className="notes">{t("chart.explain")}</p>
-      <p className="notes">{t("chart.same")}</p>
-      <p className="notes" data-testid="dev-records">{t("dev.records", { t: hhmm(history.sinceSec), d: durationText(t, recordSec) })}</p>
+      <p className="k legend" data-testid="chart-legend">{t("dev.legend")}</p>
       <details className="chart-table">
         <summary>{t("dev.table")}</summary>
         <div className="table-wrap">
@@ -237,6 +237,7 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
           </table>
         </div>
       </details>
+      <div className="ep-lower">
       <h4>{t("dev.ep.title")}</h4>
       {long.length === 0 ? (
         <p className="dim">{t("dev.ep.none")}</p>
@@ -257,6 +258,22 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
           </ul>
         </details>
       )}
+      </div>
     </section>
+  );
+}
+
+/** 「この画面の読み方と注意」に置くグラフの注記（グラフの下には置かない）。記録の始まりと保持（24 時間・再起動で消える）もここ */
+export function DevNotes({ history }: { history: TokenHistory }) {
+  const { t } = useT();
+  if (history.sinceSec === null) return null;
+  const last = history.points[history.points.length - 1];
+  const recordSec = last ? last.t - history.sinceSec : 0;
+  return (
+    <>
+      <p>{t("tok.read.chart")}</p>
+      <p>{t("tok.read.same")}</p>
+      <p data-testid="dev-records">{t("dev.records", { t: hhmm(history.sinceSec), d: durationText(t, recordSec) })}</p>
+    </>
   );
 }

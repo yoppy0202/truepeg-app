@@ -1,11 +1,12 @@
 "use client";
 
 import { useRef } from "react";
+import { Hint } from "@/app/hint";
 import { useT } from "@/app/i18n";
 import { useWidth } from "@/app/useWidth";
-import { axisPct, confLine, priceTable, rawNowLine, routedLineText, scaleLabels, scaleRange, scaleTicks, type NowObs, type PriceTable } from "@/lib/readable";
-import { ageLabel, lastTradeLabel, pct, pctAbs, usd } from "@/lib/format";
-import { MIN_BAND_BPS } from "@/lib/params";
+import { axisPct, priceTable, rawNowLine, routedLineText, scaleLabels, scaleRange, scaleTicks, type NowObs, type PriceTable } from "@/lib/readable";
+import { lastTradeLabel, pct, pctAbs, usd } from "@/lib/format";
+import { REF_TOP_N } from "@/lib/params";
 import { viaText } from "@/lib/quoteSource";
 import type { TokenDetail } from "@/lib/detail";
 
@@ -23,7 +24,7 @@ export function pqNote(d: TokenDetail, tt: TT): string | null {
   return pq.why ? t("tok.card.pq.why", { why: tt.d(pq.why) }) : t("tok.card.pq.failed");
 }
 
-/** 表の行（結論の一文・表・目盛り図・グラフの右端は、すべてここから出る同じ値） */
+/** 表の行（結論の一文・タイル・目盛り図・グラフの右端は、すべてここから出る同じ値） */
 export function tableOf(d: TokenDetail): PriceTable {
   const ref = d.reference?.price ?? null;
   const poolDev = d.poolDeviationBps ?? d.deviationBps;
@@ -93,7 +94,18 @@ function ScaleChart({ pts, bandBps, aria, tt }: { pts: Pt[]; bandBps: number; ar
   );
 }
 
-/** 「いまの価格」: 3 行の表（参照・売り・買い）→ 小さな行（Pool quote now・経路見積り・サイズと手数料・同じ時刻で比べている旨）→ 補助の目盛り図。判定の計算には触れない */
+function Tile({ k, price, sub, ref0 = false }: { k: string; price: string; sub: string; ref0?: boolean }) {
+  return (
+    <div className={ref0 ? "tile ref" : "tile"}>
+      <div className="k">{k}</div>
+      <div className="tile-price">{price}</div>
+      <div className="tile-sub">{sub}</div>
+    </div>
+  );
+}
+
+/** 「いまの価格」: 3 枚の数字のタイル（売ると・参照価格・買うと）→ 目盛り図 → 1 行の補足（$1,000・手数料・経路見積り）。値の出どころは指示 30 のまま（同じ観測の同じ値）。判定の計算には触れない。
+ *  注記（信頼幅の式など）は下の「この画面の読み方と注意」に集めた */
 export function PriceNow({ d, tt, comparedAt }: { d: TokenDetail; tt: TT; comparedAt: string | null }) {
   const { t } = tt;
   const ref = d.reference?.price ?? null;
@@ -110,54 +122,34 @@ export function PriceNow({ d, tt, comparedAt }: { d: TokenDetail; tt: TT; compar
   const computedAt = pq?.ageSec != null ? d.asOf - pq.ageSec : d.asOf;
   const rawNow = rawNowLine(t, tbl.rawNow, computedAt);
   const aria = t("tok.price.aria", { ref: usd(ref), rows: tbl.rows.map((r) => `${name(r)} ${usd(r.price)} (${pct(r.bps)})`).join(". "), band: pctAbs(band) });
+  const refTile = <Tile key="ref" ref0 k={t("tok.price.ref")} price={usd(ref)} sub={t("tok.price.refNote", { n: REF_TOP_N })} />;
+  const sideTile = (r: (typeof tbl.rows)[number]) => <Tile key={`${r.key}${r.routed}`} k={name(r)} price={usd(r.price)} sub={r.bps === null ? "—" : t("tok.tile.vs", { p: pct(r.bps) })} />;
+  const tiles = tbl.rows.length === 2 ? [sideTile(tbl.rows[0]), refTile, sideTile(tbl.rows[1])] : [refTile, ...tbl.rows.map(sideTile)];
   return (
-    <section className="pricenow" aria-label={t("tok.price.title")}>
-      <h2>{t("tok.price.title")}</h2>
-      <div className="table-wrap price-now">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col"><span className="sr-only">{t("tok.price.title")}</span></th>
-              <th scope="col">{t("tok.price.col.price")}</th>
-              <th scope="col">{t("tok.price.col.diff")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">
-                {t("tok.price.ref")}
-                <span className="co">{t("tok.price.refNote", { n: d.reference?.nFresh ?? "—", age: ageLabel(d.reference?.ageSec) })}</span>
-              </th>
-              <td>{usd(ref)}</td>
-              <td className="dim">{t("tok.price.base")}</td>
-            </tr>
-            {tbl.rows.map((r) => (
-              <tr key={`${r.key}${r.routed}`}>
-                <th scope="row">{name(r)}</th>
-                <td>{usd(r.price)}</td>
-                <td>{pct(r.bps)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <section className="card pricenow" aria-label={t("tok.price.title")}>
+      <div className="card-head">
+        <h2>{t("tok.price.title")}</h2>
+        {(comparedAt || rawNow) && (
+          <span className="k" data-testid="compared-at">
+            {comparedAt}
+            {rawNow && (
+              <Hint text={rawNow} className="info">
+                <span className="info-i" aria-label={t("tok.info.rawNow")} role="img" data-testid="raw-now">ⓘ</span>
+              </Hint>
+            )}
+          </span>
+        )}
       </div>
-      {sizeNote && <p className="notes" data-testid="size-note">{sizeNote}</p>}
-      {rawNow && <p className="notes" data-testid="raw-now">{rawNow}</p>}
-      {tbl.routedLine && (
-        <p className="notes" data-testid="routed-line">
-          {routedLineText(t, tbl.routedLine)}
-          {via ? ` · ${t("tok.via", { v: via })}` : ""}
-        </p>
-      )}
-      {!tbl.routedLine && tbl.rows[0].routed && via && <p className="notes">{t("tok.via", { v: via })}</p>}
-      {why && <p className="notes">{why}</p>}
-      {comparedAt && <p className="notes" data-testid="compared-at">{comparedAt}</p>}
+      <div className={tbl.rows.length === 2 ? "tiles" : "tiles two"}>{tiles}</div>
       {band !== null && pts.length > 0 && <ScaleChart pts={pts} bandBps={band} aria={aria} tt={tt} />}
-      {d.judgement && (
-        <p className="notes" data-testid="conf-line">
-          {confLine(t, d.judgement, MIN_BAND_BPS, ageLabel(d.reference?.ageSec))}
-        </p>
-      )}
+      <p className="k" data-testid="size-note">
+        {[
+          sizeNote,
+          tbl.routedLine ? routedLineText(t, tbl.routedLine) + (via ? ` · ${t("tok.via", { v: via })}` : "") : null,
+          !tbl.routedLine && tbl.rows[0].routed && via ? t("tok.via", { v: via }) : null,
+          why,
+        ].filter(Boolean).join(" · ")}
+      </p>
     </section>
   );
 }
