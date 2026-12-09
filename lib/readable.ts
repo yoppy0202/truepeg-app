@@ -52,7 +52,13 @@ export function watchText(t: Tr, s: Sustain): string {
 // ---- 2. 3 行の表 ----
 
 export type PriceRow = { key: "sell" | "buy" | "last"; routed: boolean; price: number | null; bps: number | null };
-export type PriceTable = { refPrice: number | null; rows: PriceRow[]; routedLine: { sellBps: number | null; buyBps: number | null } | null };
+export type PriceTable = {
+  refPrice: number | null;
+  rows: PriceRow[];
+  routedLine: { sellBps: number | null; buyBps: number | null } | null;
+  /** 引き戻す前の「いまの Pool quote」（Sell・Buy の 1 株あたりドル）。引き戻しが 0 のとき・Pool quote が無いとき null */
+  rawNow: { sell: number; buy: number } | null;
+};
 
 export type TableInput = {
   refPrice: number | null;
@@ -71,13 +77,17 @@ export function priceTable(i: TableInput): PriceTable {
   const routed = i.executable && i.executable.sell !== null && i.executable.buy !== null ? { sellBps: devOf(i.executable.sell, ref), buyBps: devOf(i.executable.buy, ref) } : null;
   const pq = i.poolQuote?.state === "ok" && i.poolQuote.sellPerShare !== null && i.poolQuote.buyPerShare !== null ? i.poolQuote : null;
   if (pq) {
+    // 価格も差も、判定に使っている値（参照の時刻に引き戻した Sell_ref・Buy_ref）から作る。価格 ÷ 参照 − 1 = 差 になる。
+    // 引き戻す前の「いまの Pool quote」は rawNow に分けて、表の下の 1 行にだけ出す
+    const rawNow = pq.raw && pq.raw.sellPerShare != null && pq.raw.buyPerShare != null && (Math.abs(pq.raw.sellPerShare - (pq.sellPerShare as number)) >= 0.005 || Math.abs(pq.raw.buyPerShare - (pq.buyPerShare as number)) >= 0.005) ? { sell: pq.raw.sellPerShare, buy: pq.raw.buyPerShare } : null;
     return {
       refPrice: ref,
       rows: [
-        { key: "sell", routed: false, price: pq.raw?.sellPerShare ?? pq.sellPerShare, bps: devOf(pq.sellPerShare, ref) },
-        { key: "buy", routed: false, price: pq.raw?.buyPerShare ?? pq.buyPerShare, bps: devOf(pq.buyPerShare, ref) },
+        { key: "sell", routed: false, price: pq.sellPerShare, bps: devOf(pq.sellPerShare, ref) },
+        { key: "buy", routed: false, price: pq.buyPerShare, bps: devOf(pq.buyPerShare, ref) },
       ],
       routedLine: routed,
+      rawNow,
     };
   }
   if (routed && i.executable) {
@@ -88,9 +98,10 @@ export function priceTable(i: TableInput): PriceTable {
         { key: "buy", routed: true, price: i.executable.buy, bps: routed.buyBps },
       ],
       routedLine: null,
+      rawNow: null,
     };
   }
-  return { refPrice: ref, rows: [{ key: "last", routed: false, price: i.lastPrice, bps: i.lastBps }], routedLine: null };
+  return { refPrice: ref, rows: [{ key: "last", routed: false, price: i.lastPrice, bps: i.lastBps }], routedLine: null, rawNow: null };
 }
 
 /** 「Routed quote: Sell −0.10% / Buy +0.16% (not a guaranteed fill)」 */
@@ -198,12 +209,79 @@ export function windowEpisodes(episodes: readonly Episode[], t0: number, t1: num
 }
 
 /** 「Last 6 hours: outside the band for 10+ minutes once (Premium, 1h 30m). 2 brief moves are not used for the verdict.」 */
-export function chartSummary(t: Tr, rangeH: number, episodes: readonly Episode[], t0: number, t1: number): string {
+export const SHORT_RECORD_SEC = 30 * 60;
+/** opts.recordSec = 記録の実際の長さ（秒）。表示期間より短いときは「Since HH:MM UTC (9 min of records): …」と実際の長さで言い、30 分未満なら末尾に「Too short to say much.」。
+ *  opts.comparable = false（比べられた観測が 1 つも無い）なら、範囲内とは言わない */
+export function chartSummary(t: Tr, rangeH: number, episodes: readonly Episode[], t0: number, t1: number, opts: { recordSec?: number; comparable?: boolean } = {}): string {
+  const rec = opts.recordSec ?? rangeH * 3600;
+  const partial = rec < rangeH * 3600;
+  const tail = rec < SHORT_RECORD_SEC ? t("chart.sum.short") : "";
+  const head = partial ? t("chart.sum.headSince", { t: hhmm(t1 - rec), d: durationText(t, rec) }) : t("chart.sum.head", { h: rangeH });
+  if (opts.comparable === false) return head + t("chart.sum.nocmp") + tail;
+  return chartSummaryBody(t, head, episodes, t0, t1) + tail;
+}
+
+function chartSummaryBody(t: Tr, head: string, episodes: readonly Episode[], t0: number, t1: number): string {
   const { sustained, brief } = windowEpisodes(episodes, t0, t1);
-  const head = t("chart.sum.head", { h: rangeH });
   const briefText = brief.length === 0 ? "" : t(brief.length === 1 ? "chart.sum.brief1" : "chart.sum.briefN", { n: brief.length });
   if (sustained.length === 0) return head + t(brief.length === 0 ? "chart.sum.within" : "chart.sum.noneLong") + briefText;
   const items = sustained.map((e) => t("chart.sum.item", { kind: t(e.dir > 0 ? "v.premium" : "v.discount"), d: durationText(t, e.durationSec), on: e.ongoing ? t("chart.sum.ongoing") : "" }));
   const list = items.join(t("chart.sum.sep"));
   return head + t(sustained.length === 1 ? "chart.sum.once" : "chart.sum.times", { n: sustained.length, list }) + briefText;
+}
+
+// ---- 6. 表・目盛り図・グラフの右端を同じ観測にそろえる（指示 30） ----
+
+export type NowObs = { t: number; sellBps: number | null; buyBps: number | null; devBps: number | null };
+
+/** グラフの最新の点を、表と同じ観測（同じ参照の時刻・同じ Sell_ref・Buy_ref）にする。最新の点が同じ時刻なら置き換え、それより古ければ足す。
+ *  足した点の状態・幅は、直前の点のものを使う（線と右端のラベルのためだけ） */
+export function withNow(points: readonly HistPoint[], now: NowObs | null): HistPoint[] {
+  if (!now || now.sellBps === null || now.buyBps === null || points.length === 0) return [...points];
+  const last = points[points.length - 1];
+  if (now.t < last.t) return [...points];
+  const cur: HistPoint = { ...last, t: now.t, s: last.s === "na" ? "in" : last.s, sell: now.sellBps, buy: now.buyBps, dev: last.dev ?? now.devBps, why: null };
+  return now.t === last.t ? [...points.slice(0, -1), { ...last, sell: now.sellBps, buy: now.buyBps }] : [...points, cur];
+}
+
+/** 続いている区間の「最大」が、現在値より小さくならないようにする（同じ向きで現在値の絶対値が大きければ、現在値にする） */
+export function episodesWithNow(episodes: readonly Episode[], devBps: number | null): Episode[] {
+  return episodes.map((e) => {
+    if (!e.ongoing || devBps === null || Math.sign(devBps) !== e.dir) return e;
+    return e.maxDevBps === null || Math.abs(devBps) > Math.abs(e.maxDevBps) ? { ...e, maxDevBps: devBps } : e;
+  });
+}
+
+/** 「Pool quote now: Sell $… / Buy $… (computed HH:MM UTC)」。引き戻しが 0（rawNow が null）なら出さない */
+export function rawNowLine(t: Tr, rawNow: PriceTable["rawNow"], computedAtSec: number | null): string | null {
+  if (!rawNow) return null;
+  return t("tok.price.rawNow", { s: usdText(rawNow.sell), b: usdText(rawNow.buy), t: computedAtSec === null ? "—" : hhmm(computedAtSec) });
+}
+const usdText = (x: number) => `$${x.toFixed(2)}`;
+
+/** 信頼幅の式の行。値が無い項は出さない（「± ?」を作らない） */
+export function confLine(t: Tr, j: { bandBps: number | null; exchangeBps?: number | null; timeBps?: number | null }, minBps: number, ageText: string): string {
+  const range = (v: number) => `± ${pctAbs(v)}`;
+  const b = j.bandBps == null ? "—" : range(j.bandBps);
+  const min = pctAbs(minBps);
+  if (j.exchangeBps == null) return t("tok.conf.nox", { b, min, t: j.timeBps == null ? t("tok.unknown") : range(j.timeBps), age: ageText });
+  return t("tok.conf", { b, min, x: range(j.exchangeBps), t: j.timeBps == null ? t("tok.unknown") : range(j.timeBps), age: ageText });
+}
+
+/** 目盛り図の点のラベルの左端（入力と同じ順）。ラベルは上段に出し、参照の線（x0 ± zone）をまたがない。
+ *  線をまたぐときは、点のある側へ逃がす。ラベルどうしは gap 以上離す（重なるときは右へずらし、右端を越えたら全体を左へ戻す） */
+export function scaleLabels(items: readonly { x: number; w: number }[], x0: number, maxX: number, zone = 6, gap = 4): number[] {
+  const order = items.map((_, i) => i).sort((a, b) => items[a].x - items[b].x);
+  const left: number[] = new Array(items.length);
+  let edge = -Infinity;
+  for (const i of order) {
+    const { x, w } = items[i];
+    let l = x - w / 2;
+    if (l < x0 + zone && l + w > x0 - zone) l = x < x0 ? x0 - zone - w : x0 + zone;
+    l = Math.max(l, edge + gap, 2);
+    left[i] = l;
+    edge = l + w;
+  }
+  const over = Math.max(...order.map((i) => left[i] + items[i].w)) - maxX;
+  return over > 0 ? left.map((l) => Math.max(2, l - over)) : left;
 }

@@ -8,9 +8,10 @@ import { RANGES, naSpans, nearest, runs, windowOf, type RangeH } from "@/lib/dev
 import { durationText, episodeItem, pointLabel, pointText } from "@/lib/episodeText";
 import type { TokenHistory } from "@/lib/episodes";
 import { hhmm, pct, pctAbs } from "@/lib/format";
-import { axisPct, chartSummary, hasPoolQuote, quoteSegments, shadeLabel, shadeSustained, spreadLabels, yRange } from "@/lib/readable";
+import { SHORT_RECORD_SEC, axisPct, chartSummary, episodesWithNow, hasPoolQuote, quoteSegments, shadeLabel, shadeSustained, spreadLabels, withNow, yRange, type NowObs } from "@/lib/readable";
 
-const H = 260;
+const H_FULL = 260;
+const H_SHORT = 150; // 記録が 30 分未満のときは縦に間延びしないよう低くする
 const PAD = { l: 46, r: 78, t: 24, b: 28 };
 const CHAR = 6.6; // 12px の文字 1 つの幅のおおよそ（区間の文字が入るかの判定用）
 const r1 = (v: number) => Math.round(v * 10) / 10; // サーバーとブラウザで同じ SVG にするため丸める
@@ -20,7 +21,7 @@ const halo = { stroke: "var(--bg)", strokeWidth: 4, paintOrder: "stroke" } as co
  *  0 の線 = 参照価格、緑の帯 = 範囲内（信頼幅）、灰色の帯 = Pool quote の Buy（上端・実線）〜 Sell（下端・点線）、
  *  背景の色 = 10 分以上続いた Premium / Discount の区間だけ、斜線 = 比べられなかった時間。短い逸脱・Watching は塗らない。
  *  ホバー・タップ・← → で値を読める。値はグラフの上の固定の 1 行と、表（details）にも出す。色はテーマの変数 */
-export function DevChart({ history }: { history: TokenHistory }) {
+export function DevChart({ history, now = null }: { history: TokenHistory; now?: NowObs | null }) {
   const { t } = useT();
   const [range, setRange] = useState<RangeH>(6);
   const [active, setActive] = useState<number | null>(null);
@@ -28,7 +29,12 @@ export function DevChart({ history }: { history: TokenHistory }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const focused = useRef(false);
   const W = Math.max(useWidth(root, 420), 300);
-  const { pts, t0, t1 } = useMemo(() => windowOf(history.points, range), [history.points, range]);
+  // 最新の点は、上の表と同じ観測（参照の時刻に引き戻した Sell_ref・Buy_ref）にする。表のほうが新しければ、その観測を最新の点として足す
+  const points = useMemo(() => withNow(history.points, now), [history.points, now]);
+  const episodes = useMemo(() => episodesWithNow(history.episodes, now?.devBps ?? null), [history.episodes, now]);
+  const { pts, t0, t1 } = useMemo(() => windowOf(points, range), [points, range]);
+  const recordSec0 = history.sinceSec === null || points.length === 0 ? 0 : points[points.length - 1].t - history.sinceSec;
+  const H = recordSec0 < SHORT_RECORD_SEC ? H_SHORT : H_FULL;
   const Rb = useMemo(() => yRange(pts), [pts]);
 
   const IW = W - PAD.l - PAD.r;
@@ -57,7 +63,7 @@ export function DevChart({ history }: { history: TokenHistory }) {
     : runs(pts, (p) => (p.s === "na" ? null : p.dev))
         .map((r) => (r.length === 1 ? `M${x(r[0].t) - 1} ${y(r[0].v)} L${x(r[0].t) + 1} ${y(r[0].v)}` : "M" + r.map((q) => `${x(q.t)} ${y(q.v)}`).join(" L")))
         .join(" ");
-  const shades = shadeSustained(history.episodes, t0, t1);
+  const shades = shadeSustained(episodes, t0, t1);
   const nas = naSpans(pts, t1);
   const ticks = [-Rb, -Rb / 2, 0, Rb / 2, Rb];
   const xMid = t0 + span / 2;
@@ -96,20 +102,20 @@ export function DevChart({ history }: { history: TokenHistory }) {
     }
   };
   const a = active !== null && active < pts.length ? pts[active] : null;
-  const recordSec = history.points[history.points.length - 1].t - history.sinceSec;
-  const long = history.episodes.filter((e) => e.sustained);
-  const brief = history.episodes.filter((e) => !e.sustained);
+  const recordSec = recordSec0;
+  const long = episodes.filter((e) => e.sustained);
+  const brief = episodes.filter((e) => !e.sustained);
 
   return (
     <section ref={root} className="devchart" aria-label={t("dev.title")}>
       <h3>{t("dev.title")}</h3>
-      <p className="chart-summary" data-testid="chart-summary">{chartSummary(t, range, history.episodes, t0, t1)}</p>
+      <p className="chart-summary" data-testid="chart-summary">{chartSummary(t, range, episodes, t0, t1, { recordSec, comparable: pts.some((p) => p.s !== "na") })}</p>
       <div className="seg" role="group" aria-label={t("dev.range")}>
         {RANGES.map((r) => (
           <button key={r} type="button" aria-pressed={range === r} onClick={() => { setRange(r); setActive(null); }}>{r}h</button>
         ))}
       </div>
-      <p className="chart-value" role="status" aria-live="polite">{a ? pointText(t, a, history.episodes) : t("dev.hint")}</p>
+      <p className="chart-value" role="status" aria-live="polite">{a ? pointText(t, a, episodes) : t("dev.hint")}</p>
       <div
         className="chart-scroll"
         tabIndex={0}
@@ -220,7 +226,7 @@ export function DevChart({ history }: { history: TokenHistory }) {
               {pts.map((p) => (
                 <tr key={p.t}>
                   <td>{hhmm(p.t)}</td>
-                  <td>{pointLabel(t, p, history.episodes)}{p.s === "na" && p.why ? ` (${p.why})` : ""}</td>
+                  <td>{pointLabel(t, p, episodes)}{p.s === "na" && p.why ? ` (${p.why})` : ""}</td>
                   <td>{p.dev === null ? "—" : pct(p.dev)}</td>
                   <td>{p.band === null ? "—" : pctAbs(p.band)}</td>
                   <td>{p.sell === null ? "—" : pct(p.sell)}</td>

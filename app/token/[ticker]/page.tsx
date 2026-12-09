@@ -5,7 +5,7 @@ import { use, useEffect, useState } from "react";
 import { VerdictChip } from "@/app/chip";
 import { SustainBadge } from "@/app/sustain";
 import { DevChart } from "@/app/devChart";
-import { PriceNow, pqNote } from "@/app/priceNow";
+import { PriceNow, nowObsOf, tableOf } from "@/app/priceNow";
 import { TokenEpisodes } from "@/app/episodeBand";
 import { useT } from "@/app/i18n";
 import { Liq } from "@/app/liq";
@@ -50,26 +50,6 @@ function Stat({ k, v, n, title, via }: { k: string; v: string; n: string; title?
       <div className="n">{n}</div>
       {via && <div className="n" translate="no">{via}</div>}
     </div>
-  );
-}
-
-/** 2 枚目の証拠: Pool quote（プールの状態から計算）。未対応の DEX・計算できないときは、その理由を出す（値を作らない） */
-function PoolQuoteCard({ d, tt }: { d: TokenDetail; tt: TT }) {
-  const { t } = tt;
-  const pq = d.poolQuote;
-  const k = t("tok.card.pq");
-  // 計算できない理由（応答のまま）を出す: 「Pool quote unavailable: …」。DEX・トークンの種類で決まる理由は専用の文（app/priceNow.tsx の pqNote）
-  if (!pq || pq.state !== "ok") return <Stat k={k} v="—" n={pqNote(d, tt) ?? ""} />;
-  // 引き戻す前の値（そのとき実際に売れた・買えた値段）をドルで出す。% の判定は参照の時刻に引き戻した値
-  const sell = pq.raw?.sellPerShare ?? pq.sellPerShare;
-  const buy = pq.raw?.buyPerShare ?? pq.buyPerShare;
-  return (
-    <Stat
-      k={k}
-      v={`${usd(sell)}–${usd(buy)}`}
-      n={t("tok.card.pq.n", { sell: usd(sell), buy: usd(buy), fee: pctAbs((pq.feeRate ?? 0) * 1e4) })}
-      title={pq.midDeviationBps != null ? pct(pq.midDeviationBps) : undefined}
-    />
   );
 }
 
@@ -125,17 +105,6 @@ function DetailNotes({ d, tt }: { d: TokenDetail; tt: TT }) {
   return (
     <>
       {line && <p className="notes">{line}</p>}
-      {d.judgement && (
-        <p className="notes">
-          {t("tok.conf", {
-            b: pctRange(d.judgement.bandBps),
-            min: pctAbs(MIN_BAND_BPS),
-            x: d.judgement.exchangeBps === null ? "—" : pctRange(d.judgement.exchangeBps),
-            t: d.judgement.timeBps === null ? t("tok.unknown") : pctRange(d.judgement.timeBps),
-            age: ageLabel(d.reference?.ageSec),
-          })}
-        </p>
-      )}
     </>
   );
 }
@@ -227,28 +196,11 @@ export default function TokenPage({ params }: { params: Promise<{ ticker: string
             <p className="warn">{t("tok.noVerdict")}</p>
           ) : (
             <>
-              <div className="cards-row">
-                <Stat k={t("tok.card.ref")} v={ref ? usd(ref.price) : "—"} n={t("tok.card.ref.n", { age: ageLabel(ref?.ageSec) })} />
-                <Stat
-                  k={t("tok.card.poolPrice")}
-                  v={poolPriceShown !== null ? usd(poolPriceShown) : "—"}
-                  n={t("tok.card.pool.n", { p: d.poolDeviationBps !== null ? pct(d.poolDeviationBps) : d.deviationBps !== null ? pct(d.deviationBps) : "—", t: tr(lastTradeLabel(d.mainLastTrade as never)) })}
-                  title={d.comparedAt !== null ? t("tok.card.pool.at", { t: hhmm(d.comparedAt) }) : undefined}
-                />
-                <PoolQuoteCard d={d} tt={tt} />
-                <Stat
-                  k={t("tok.card.routed")}
-                  v={d.executable?.sell != null && d.executable.buy != null ? `${usd(d.executable.sell)}–${usd(d.executable.buy)}` : "—"}
-                  n={d.executable ? t("tok.card.routed.n", { sell: usd(d.executable.sell), buy: usd(d.executable.buy) }) : "—"}
-                  title={d.executable?.midDeviationBps != null ? pct(d.executable.midDeviationBps) : undefined}
-                  via={viaText(d.executable?.source) ? t("tok.via", { v: viaText(d.executable?.source) as string }) : undefined}
-                />
-              </div>
               {d.listedRoute === false && <p className="dim">{t("tok.routeNote")}</p>}
               <PriceNow d={d} tt={tt} comparedAt={d.comparedAt !== null && ref ? t("common.comparedAt", { t: hhmm(d.comparedAt), n: Math.max(0, Math.round((d.asOf - d.comparedAt) / 60)) }) : null} />
               <DetailNotes d={d} tt={tt} />
               {d.history && <TokenEpisodes episodes={d.history.episodes} />}
-              {d.history && <DevChart history={d.history} />}
+              {d.history && <DevChart history={d.history} now={nowObsOf(d, tableOf(d))} />}
               <Depth d={d} tt={tt} />
               {d.judgement?.why && <p className="dim">{tr(d.judgement.why)}</p>}
               {d.poolsSameSide && <p className="dim">{t("tok.sameSide", { n: d.poolsSameSide.n, m: d.poolsSameSide.m })}</p>}
