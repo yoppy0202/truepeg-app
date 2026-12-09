@@ -149,7 +149,7 @@ const view = (o: PoolQuoteOutcome, ageSec: number, ref: number, withDepth: boole
         ticksCrossed: o.q.ticksCrossed,
         accountsRead: o.q.accountsRead,
         ageSec,
-        ...(withDepth && o.q.depth ? { depth: o.q.depth, within1pct: o.q.within1pct } : {}),
+        ...(withDepth && o.q.depth ? { depth: o.q.depth, within1pct: o.q.within1pct } : !withDepth && o.q.within1pct ? { within1pct: o.q.within1pct } : {}),
       }
     : { state: "unavailable", sellPerShare: null, buyPerShare: null, midPerShare: null, midDeviationBps: null, kind: o.fail.kind, why: o.fail.why, ageSec };
 /** 外から使う（詳細・Check a trade の行にも同じ形で付ける） */

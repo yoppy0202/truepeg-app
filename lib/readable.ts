@@ -268,6 +268,32 @@ export function confLine(t: Tr, j: { bandBps: number | null; exchangeBps?: numbe
   return t("tok.conf", { b, min, x: range(j.exchangeBps), t: j.timeBps == null ? t("tok.unknown") : range(j.timeBps), age: ageText });
 }
 
+/** 12px・太字の文字列の幅のおおよそ（全角 12.5px、半角 7.3px。余白を実測の目安で確保する計算用。画像で実測して確かめる） */
+export function textWidth12(s: string): number {
+  let w = 0;
+  for (const ch of s) w += (ch.codePointAt(0) as number) > 255 ? 12.5 : 7.3;
+  return w;
+}
+
+/** グラフの右端の直接ラベルの置き場。幅が足りるときは図の右に、いちばん長いラベルが入る余白（padR）を取る。
+ *  図の幅が狭い（W < narrowBelow）ときは図の外（図の下の 1 行）へ出し、右の余白は最小にする */
+export function endLayout(texts: readonly string[], W: number, narrowBelow = 520): { inside: boolean; padR: number } {
+  if (texts.length === 0 || W < narrowBelow) return { inside: false, padR: 14 };
+  return { inside: true, padR: Math.ceil(Math.max(...texts.map(textWidth12))) + 8 + 6 };
+}
+
+/** 目盛り図の売り・買いのラベルの置き場（入力と同じ順。0 = 上段、1 = 下段）。1 段でラベルどうしを gap 以上離せるなら 1 段。
+ *  近すぎて離せないとき（参照の同じ側にあるときも含む）は 2 段にし、先頭（売り）を上段、次（買い）を下段に置く */
+export function scaleLayout(items: readonly { x: number; w: number }[], x0: number, maxX: number, zone = 6, gap = 4): { left: number[]; row: number[] } {
+  // 点の位置どおりに置いたときの左端（参照の線を避けるだけ）。これで gap を保てないなら、ずらさず 2 段にする
+  const nat = items.map((it) => scaleLabels([it], x0, maxX, zone, gap)[0]);
+  const order = items.map((_, i) => i).sort((a, b) => nat[a] - nat[b]);
+  let ok = true;
+  for (let k = 1; k < order.length; k++) if (nat[order[k]] - (nat[order[k - 1]] + items[order[k - 1]].w) < gap) ok = false;
+  if (ok || items.length < 2) return { left: scaleLabels(items, x0, maxX, zone, gap), row: items.map(() => 0) };
+  return { left: nat, row: items.map((_, i) => (i === 0 ? 0 : 1)) };
+}
+
 /** 目盛り図の点のラベルの左端（入力と同じ順）。ラベルは上段に出し、参照の線（x0 ± zone）をまたがない。
  *  線をまたぐときは、点のある側へ逃がす。ラベルどうしは gap 以上離す（重なるときは右へずらし、右端を越えたら全体を左へ戻す） */
 export function scaleLabels(items: readonly { x: number; w: number }[], x0: number, maxX: number, zone = 6, gap = 4): number[] {

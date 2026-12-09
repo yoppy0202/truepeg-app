@@ -248,6 +248,14 @@ export async function computePoolQuote(t: PoolQuoteTarget, wantDepth: boolean): 
       const d = depthTable(pool, info, (zfo, limit) => swap(zfo, HUGE, { limitSqrt: limit, allowPartial: true }));
       q.depth = d.rows;
       q.within1pct = d.within1pct;
+    } else {
+      // 一覧の深さの列のため: すでに読んだ口座だけで ±1% の深さが決まるときだけ、一緒にキャッシュへ入れる（RPC は足さない。読んでいない配列に届くなら入れない）
+      try {
+        const d = depthTable(pool, info, (zfo, limit) => swap(zfo, HUGE, { limitSqrt: limit, allowPartial: true }));
+        if (!d.within1pct.atLeast) q.within1pct = d.within1pct;
+      } catch {
+        /* 深さは任意。計算できなければ入れない */
+      }
     }
     lastStarts().set(t.pool, [...arrays.keys()].filter((k) => arrays.get(k)));
     s.ok++;

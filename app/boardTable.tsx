@@ -98,7 +98,7 @@ function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
 function Depth({ r, t }: { r: BoardRow; t: T["t"] }) {
   const d = depthOf(r);
   if (d.usd === null) return <span className="dim">—</span>;
-  if (d.reported) return <span className="dim" title={t("board.depth.reportedTip")}>{usd(d.usd, 0)} {t("board.depth.reported")}</span>;
+  if (d.reported) return <span className="dim" title={t("board.depth.reportedTip")}>{usd(d.usd, 0)} <small className="rep">{t("board.depth.reported")}</small></span>;
   return <span>{d.atLeast ? t("board.depth.more", { v: usd(d.usd, 0) }) : usd(d.usd, 0)}</span>;
 }
 

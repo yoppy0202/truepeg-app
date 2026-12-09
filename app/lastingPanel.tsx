@@ -15,6 +15,7 @@ export function LastingPanel({ board, lasting, iconOf }: { board: Board; lasting
   const n = topNumbers(board);
   const top = lasting.kind === "none" ? null : lasting.top;
   const kind = top ? t(top.dir > 0 ? "v.premium" : "v.discount") : "";
+  const watching = lasting.kind === "none" ? board.rows.filter((r) => r.sustain?.state === "watching").map((r) => ({ ticker: r.ticker, sec: r.sustain?.durationSec ?? 0 })).sort((a, b) => b.sec - a.sec).slice(0, 4) : [];
   const dur = top ? durationText(t, top.durationSec) : "";
   return (
     <section className="lasting" aria-label={t(lasting.kind === "past" ? "board.lasting.past" : "board.lasting.title")} data-testid="lasting-panel">
@@ -37,7 +38,17 @@ export function LastingPanel({ board, lasting, iconOf }: { board: Board; lasting
           <Link className="btn ghost" href={`/token/${encodeURIComponent(top.ticker)}`}>{t("board.lasting.view")}</Link>
         </div>
       ) : (
-        <p className="lasting-none">{t("board.lasting.none")}</p>
+        <>
+          <p className="lasting-none">{t("board.lasting.none")}</p>
+          {watching.length > 0 && (
+            <div className="watch-chips" data-testid="watching-chips">
+              <span className="k">{t("board.lasting.watching")}</span>
+              {watching.map((w) => (
+                <Link key={w.ticker} className="wchip" href={`/token/${encodeURIComponent(w.ticker)}`}><span translate="no">{w.ticker}</span> {durationText(t, w.sec)}</Link>
+              ))}
+            </div>
+          )}
+        </>
       )}
       <div className="nums">
         <div><div className="num-v">{n.inLine}</div><div className="num-k">{t("board.num.inLine")}</div></div>

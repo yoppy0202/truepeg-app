@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { Hint } from "@/app/hint";
 import { useT } from "@/app/i18n";
 import { useWidth } from "@/app/useWidth";
-import { axisPct, priceTable, rawNowLine, routedLineText, scaleLabels, scaleRange, scaleTicks, type NowObs, type PriceTable } from "@/lib/readable";
+import { axisPct, priceTable, rawNowLine, routedLineText, scaleLayout, scaleRange, textWidth12, scaleTicks, type NowObs, type PriceTable } from "@/lib/readable";
 import { lastTradeLabel, pct, pctAbs, usd } from "@/lib/format";
 import { REF_TOP_N } from "@/lib/params";
 import { viaText } from "@/lib/quoteSource";
@@ -41,8 +41,7 @@ export function nowObsOf(d: TokenDetail, tbl: PriceTable): NowObs | null {
 type Pt = { kind: "sell" | "buy" | "last"; bps: number };
 const H = 124;
 const PAD = 30;
-const MID = 52;
-const CHAR = 6.6; // 12px の文字 1 つの幅のおおよそ（ラベルを枠に収める計算用）
+const MID0 = 52;
 
 /** 補助の目盛り図: 横軸は参照との差（%）。上段 = 参照の文字（線の真上）と売り・買いのラベル、中段 = 帯・点・太い線、下段 = 帯の両端の数字と軸。
  *  ラベルどうし・参照の線とは 4px 以上離す（重なるときは点のある側へ逃がす）。文字は 12px。色だけに頼らない（線の太さ・点の形・文字）。表と同じ内容の aria-label */
@@ -53,14 +52,17 @@ function ScaleChart({ pts, bandBps, aria, tt }: { pts: Pt[]; bandBps: number; ar
   const R = scaleRange(bandBps, pts.map((p) => p.bps));
   const x = (v: number) => Math.round((PAD + ((v + R) / (2 * R)) * (W - 2 * PAD)) * 10) / 10;
   const text = (p: Pt) => t(p.kind === "sell" ? "tok.scale.sell" : p.kind === "buy" ? "tok.scale.buy" : "tok.scale.last", { v: pct(p.bps) });
-  const items = pts.map((p) => ({ x: x(p.bps), w: text(p).length * CHAR }));
-  const lefts = scaleLabels(items, x(0), W - 2);
+  const items = pts.map((p) => ({ x: x(p.bps), w: textWidth12(text(p)) }));
+  const lay = scaleLayout(items, x(0), W - 2);
+  const dy = lay.row.some((r) => r === 1) ? 16 : 0; // 2 段のときは下の図を 16px 下げる
+  const MID = MID0 + dy;
+  const Hh = H + dy;
   const line = pts.filter((p) => p.kind !== "last");
   const lo = line.length === 2 ? Math.min(line[0].bps, line[1].bps) : null;
   const hi = line.length === 2 ? Math.max(line[0].bps, line[1].bps) : null;
   return (
     <div ref={box} className="scale-wrap">
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={aria} data-testid="scale-chart">
+      <svg viewBox={`0 0 ${W} ${Hh}`} width={W} height={Hh} role="img" aria-label={aria} data-testid="scale-chart">
         <rect x={x(-bandBps)} y={MID - 10} width={x(bandBps) - x(-bandBps)} height={20} rx={4} fill="var(--band)" />
         <line x1={PAD} x2={W - PAD} y1={MID} y2={MID} stroke="var(--line)" strokeWidth={2} />
         {[-bandBps, bandBps].map((v) => (
@@ -80,13 +82,13 @@ function ScaleChart({ pts, bandBps, aria, tt }: { pts: Pt[]; bandBps: number; ar
           ),
         )}
         {pts.map((p, i) => (
-          <text key={`l${p.kind}`} x={lefts[i]} y={33} textAnchor="start" fontSize="12" fontWeight="600" fill="var(--fg)">{text(p)}</text>
+          <text key={`l${p.kind}`} x={lay.left[i]} y={33 + lay.row[i] * 15} textAnchor="start" fontSize="12" fontWeight="600" fill="var(--fg)">{text(p)}</text>
         ))}
-        <line x1={PAD} x2={W - PAD} y1={100} y2={100} stroke="var(--line)" />
+        <line x1={PAD} x2={W - PAD} y1={100 + dy} y2={100 + dy} stroke="var(--line)" />
         {scaleTicks(R).map((v) => (
           <g key={v}>
-            <line x1={x(v)} x2={x(v)} y1={100} y2={104} stroke="var(--muted)" />
-            <text x={x(v)} y={118} textAnchor="middle" fontSize="12" fill="var(--muted)">{axisPct(v)}</text>
+            <line x1={x(v)} x2={x(v)} y1={100 + dy} y2={104 + dy} stroke="var(--muted)" />
+            <text x={x(v)} y={118 + dy} textAnchor="middle" fontSize="12" fill="var(--muted)">{axisPct(v)}</text>
           </g>
         ))}
       </svg>
