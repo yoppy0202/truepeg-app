@@ -3,6 +3,7 @@
 // 一覧に出すのは、その mint を base に持つ USD 建てプールで残高 $10k 以上があるもの。名前だけで拾わない（BRK.Bx の偽物: 価格 $0.01）。
 // 呼び出し（6〜24 時間キャッシュ）: 台帳 1 + 台帳の詳細 129 + 各 mint の最大プール 5 + 候補の全プール約 30 = 約 170 回。
 import { cgGet } from "./coingecko";
+import { safeIconUrl } from "./icon";
 import type { UniverseEntry } from "./types";
 
 const ISSUER = "xstocks-ecosystem";
@@ -133,7 +134,7 @@ const DAY = 24 * 3600_000;
 const MULTI_TOKENS = 30;
 const CONCURRENCY = 8;
 
-export type LedgerToken = { ticker: string; mint: string; rwaId: string; symbol: string; /** CoinGecko の RWA 一覧の名前（会社名など） */ name?: string };
+export type LedgerToken = { ticker: string; mint: string; rwaId: string; symbol: string; /** CoinGecko の RWA 一覧の名前（会社名など） */ name?: string; /** アイコンの URL（tokens/multi の image_url。許可した配信元だけ） */ iconUrl?: string };
 export type UniverseResult = {
   entries: UniverseEntry[];
   /** 台帳の xStocks のうち一覧に出さないもの（理由つき） */
@@ -163,7 +164,7 @@ async function pool<T, R>(items: T[], fn: (x: T) => Promise<R>): Promise<(R | nu
 }
 
 type TokenMultiItem = {
-  attributes?: { address?: string; symbol?: string };
+  attributes?: { address?: string; symbol?: string; image_url?: string };
   relationships?: { top_pools?: { data?: { id?: string }[] } };
 };
 type TokenMulti = { data?: TokenMultiItem[]; included?: { id?: string; attributes?: { address?: string; reserve_in_usd?: string | number | null } }[] };
@@ -211,6 +212,7 @@ export async function loadUniverse(): Promise<UniverseResult> {
       const t = chunk.find((c) => c.mint === mint);
       if (!mint || !t) continue;
       if (d.attributes?.symbol) t.ticker = d.attributes.symbol;
+      t.iconUrl = safeIconUrl(d.attributes?.image_url);
       const pid = d.relationships?.top_pools?.data?.[0]?.id;
       topReserve.set(mint, pid ? (byId.get(pid) ?? null) : null);
     }
@@ -233,7 +235,7 @@ export async function loadUniverse(): Promise<UniverseResult> {
   for (const t of ledger) {
     const p = pickedBy.get(t.mint);
     if (p) {
-      entries.push({ ticker: t.ticker, symbol: t.symbol, name: t.name, rwaId: t.rwaId, mint: t.mint, poolAddress: p.address, poolName: p.name, reserve: p.reserve });
+      entries.push({ ticker: t.ticker, symbol: t.symbol, name: t.name, iconUrl: t.iconUrl, rwaId: t.rwaId, mint: t.mint, poolAddress: p.address, poolName: p.name, reserve: p.reserve });
     } else if (!usdMax.has(t.mint)) {
       skipped.push({ ticker: t.ticker, reason: "no pool found on CoinGecko" });
     } else if ((usdMax.get(t.mint) ?? 0) === 0) {

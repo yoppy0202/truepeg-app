@@ -7,7 +7,8 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  // 銘柄のアイコン（指示 31）: CoinGecko の既存の応答にある画像の配信元だけ（lib/icon.ts の ICON_HOSTS と同じ。tests/icon.test.ts で一致を確かめる）
+  "img-src 'self' data: https://coin-images.coingecko.com",
   "font-src 'self' data:",
   `connect-src 'self'${dev ? " ws: wss:" : ""}`,
   "object-src 'none'",

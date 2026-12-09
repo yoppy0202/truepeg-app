@@ -1,7 +1,7 @@
 import { SPARK_SEC, type SparkPoint } from "@/lib/episodes";
 
-const W = 132;
-const H = 16;
+const W = 120;
+const H = 24;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
 /** 一覧のスパークライン（直近 2 時間）。幅 132px・帯（信頼幅）と線（プール価格の差）だけ。値の表示は無い（詳細ページへ）。aria-hidden */

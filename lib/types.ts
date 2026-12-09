@@ -36,6 +36,8 @@ export type UniverseEntry = {
   symbol: string;
   /** CoinGecko の RWA 一覧の名前（会社名など）。無ければ未設定 */
   name?: string;
+  /** アイコンの URL（CoinGecko の既存の応答から。許可した配信元だけ）。無ければ未設定（頭文字の丸） */
+  iconUrl?: string;
   rwaId: string;
   mint: string;
   poolAddress: string;
@@ -99,6 +101,8 @@ export type BoardRow = {
   ticker: string;
   /** 会社名（CoinGecko の RWA 一覧の名前） */
   name?: string;
+  /** アイコンの URL（UniverseEntry と同じ） */
+  iconUrl?: string;
   mint: string;
   poolAddress: string;
   poolName: string;

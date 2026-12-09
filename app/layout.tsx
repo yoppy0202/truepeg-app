@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { Prefs } from "@/app/i18n";
 import { Footer, Header } from "@/app/nav";
+import { StatusProvider } from "@/app/status";
 import "./globals.css";
 
 // ビルド時に取り込んで自分のサーバーから配る（実行時に Google へは問い合わせない）
@@ -22,9 +23,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <Prefs>
-          <Header />
-          {children}
-          <Footer />
+          <StatusProvider>
+            <Header />
+            {children}
+            <Footer />
+          </StatusProvider>
         </Prefs>
       </body>
     </html>

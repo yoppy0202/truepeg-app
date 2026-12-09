@@ -306,6 +306,7 @@ export async function buildBoard(now = Date.now()): Promise<Board> {
     return {
       ticker: e.ticker,
       name: e.name,
+      iconUrl: e.iconUrl,
       mint: e.mint,
       poolAddress: e.poolAddress,
       poolName: e.poolName,

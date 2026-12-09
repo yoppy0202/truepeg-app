@@ -42,6 +42,7 @@ export type TokenDetail = {
   ticker: string;
   /** 会社名（CoinGecko の RWA 一覧の名前） */
   name?: string;
+  iconUrl?: string;
   mint: string;
   asOf: number;
   /** 今回の取得に失敗して前回の組を使っている */
@@ -249,6 +250,7 @@ export async function getTokenDetail(ticker: string): Promise<TokenDetail | null
   return {
     ticker: entry.ticker,
     name: entry.name,
+    iconUrl: entry.iconUrl,
     mint: entry.mint,
     asOf: snap.asOf,
     stale: !fresh || pools.stale,
