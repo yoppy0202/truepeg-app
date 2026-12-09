@@ -173,35 +173,26 @@ dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
 .wb .mid { position: absolute; left: 50%; top: 1px; height: 14px; width: 2px; margin-left: -1px; background: var(--fg); opacity: 0.55; }
 .wb .dot { position: absolute; top: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--fg); border: 2px solid var(--card); box-sizing: content-box; margin-top: -2px; }
 .wb .dot.hollow { background: transparent; border-color: var(--muted); }
-/* Pool quote（onchain）: Sell〜Buy の太い線分。経路の見積もりは細い破線の線分。プール価格（最後の約定）は小さな点 */
+/* 太い線 = このプールで売る価格〜買う価格（Pool quote。無い行は経路の見積もり）。プール価格（最後の約定）は小さな点 */
 .wb .seg { position: absolute; box-sizing: border-box; }
 .wb .seg.pq { top: 5px; height: 6px; border-radius: 3px; background: var(--fg); opacity: 0.85; }
-.wb .seg.routed { top: 13px; height: 0; border-top: 2px dashed var(--muted); }
 .wb .dot.small { top: 6px; width: 4px; height: 4px; margin-left: -2px; margin-top: 0; border-width: 1px; background: var(--warn); border-color: var(--card); }
 .badge.onchain { border-color: var(--fg); }
 .wb.na { border: 1px dashed var(--muted); border-radius: 8px; height: 12px; margin-top: 2px; }
 
-/* 大きな帯（Token detail）: 参照価格を中央、信頼幅を帯にして、見積もりの中央（塗りの点）とプール価格（破線の点）を置く */
-.bigband { border: 1px solid var(--line); border-radius: var(--r); background: var(--card); padding: var(--s4); margin: var(--s4) 0; }
-.bigband .verdict-line { font-weight: 600; margin-bottom: var(--s4); }
-.bigband .scale { position: relative; height: 44px; margin: 0 var(--s4); }
-.bigband .scale .track { position: absolute; left: 0; right: 0; top: 21px; height: 2px; background: var(--line); }
-.bigband .scale .zone { position: absolute; left: 25%; width: 50%; top: 10px; height: 24px; border-radius: 12px; background: var(--band); }
-.bigband .scale .mid { position: absolute; left: 50%; top: 4px; height: 36px; width: 2px; margin-left: -1px; background: var(--fg); opacity: 0.6; }
-.bigband .pt { position: absolute; top: 14px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; box-sizing: border-box; }
-.bigband .pt.quote { background: var(--fg); border: 2px solid var(--card); }
-.bigband .pt.pool { background: var(--card); border: 2px dashed var(--warn); }
-/* 大きな帯: Pool quote = Sell〜Buy の太い線分、経路の見積もり = 細い破線の線分、プール価格 = 小さな点 */
-.bigband .scale .seg { position: absolute; box-sizing: border-box; }
-.bigband .scale .seg.pq { top: 17px; height: 10px; border-radius: 5px; background: var(--fg); opacity: 0.85; }
-.bigband .scale .seg.routed { top: 33px; height: 0; border-top: 3px dashed var(--muted); }
-.bigband .legend i.pq { background: var(--fg); border-radius: 3px; width: 18px; height: 6px; }
-.bigband .legend i.rt { border-top: 2px dashed var(--muted); width: 18px; height: 0; border-radius: 0; }
-.bigband .legend { display: flex; gap: var(--s4); flex-wrap: wrap; color: var(--muted); font-size: var(--fs-xs); margin-top: var(--s3); }
-.bigband .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; box-sizing: border-box; }
-.bigband .legend i.q { background: var(--fg); }
-.bigband .legend i.p { border: 2px dashed var(--warn); }
-.bigband .legend i.z { background: var(--band); border-radius: 3px; width: 14px; }
+/* 結論の一文（チップの直下）と「いまの価格」カード（指示 29）: 一文 → 3 行の表 → 補助の目盛り図 */
+.conclusion { font-size: 16px; font-weight: 600; margin: var(--s2) 0 var(--s3); max-width: 80ch; }
+.conclusion.premium { color: var(--warn); }
+.conclusion.discount { color: var(--disc); }
+.conclusion.inline { color: var(--ok); }
+.conclusion.note { color: var(--fg); font-weight: 400; }
+.pricenow { margin: var(--s4) 0; }
+.pricenow .price-now { max-width: 640px; }
+.pricenow .price-now th, .pricenow .price-now td { white-space: normal; }
+.pricenow .price-now td { white-space: nowrap; }
+.pricenow .price-now tbody th { color: var(--fg); font-size: var(--fs); font-weight: 400; background: var(--card); text-align: left; position: static; box-shadow: none; }
+.pricenow .scale-wrap { max-width: 640px; margin-top: var(--s3); }
+.pricenow .scale-wrap svg { display: block; min-width: 0; }
 
 .head-row { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin-bottom: var(--s2); }
 .head-row h1 { margin: 0; }
@@ -253,15 +244,10 @@ details.fold > summary .dim { font-weight: 400; }
 .chart-scroll svg { min-width: 640px; }
 /* 指示 28 第 2 部: 乖離の動き・スパークライン・区間の帯 */
 .devchart { margin: var(--s4) 0; }
-.devchart .legend { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); list-style: none; margin: var(--s2) 0; padding: 0; font-size: var(--fs-xs); color: var(--muted); }
-.devchart .legend .sw { display: inline-block; width: 14px; height: 8px; margin-right: 4px; vertical-align: middle; border-radius: 2px; }
-.devchart .sw.zero { height: 0; border-top: 2px solid var(--line); }
-.devchart .sw.band { background: var(--ok); opacity: 0.35; }
-.devchart .sw.line { height: 0; border-top: 2px solid var(--fg); }
-.devchart .sw.pq { width: 3px; height: 12px; background: var(--fg); opacity: 0.75; }
-.devchart .sw.prem { background: var(--warn); opacity: 0.35; }
-.devchart .sw.disc { background: var(--disc); opacity: 0.35; }
-.devchart .sw.na { background: repeating-linear-gradient(45deg, var(--muted) 0 1px, transparent 1px 4px); }
+.devchart .chart-summary { font-size: var(--fs); margin: var(--s2) 0; max-width: 80ch; }
+.devchart .chart-svg { display: block; min-width: 0; }
+.devchart details.brief { margin: var(--s2) 0; }
+.devchart details.brief summary { cursor: pointer; color: var(--muted); }
 .devchart .episodes { margin: 0; padding-left: var(--s4); }
 .devchart .episodes li { margin: var(--s1) 0; }
 .spark { display: block; margin-top: 2px; }

@@ -1,5 +1,5 @@
 // 詳細ページのグラフ「Deviation over time」の計算（画面を持たない純粋な関数）。
-import type { Episode, HistPoint } from "./episodes";
+import type { HistPoint } from "./episodes";
 
 export type RangeH = 2 | 6 | 24;
 export const RANGES: readonly RangeH[] = [2, 6, 24];
@@ -15,16 +15,7 @@ export function windowOf(points: readonly HistPoint[], rangeH: RangeH): { pts: H
   return { pts, t0: pts[0].t, t1 };
 }
 
-const NICE = [25, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
-/** 縦軸の上限（bps、±）。値・信頼幅・Sell・Buy のどれも収まる、切りのよい値 */
-export function yMax(pts: readonly HistPoint[]): number {
-  let m = 0;
-  for (const p of pts) {
-    for (const v of [p.dev, p.band, p.sell, p.buy]) if (v !== null && Number.isFinite(v)) m = Math.max(m, Math.abs(v));
-  }
-  return NICE.find((n) => n >= m * 1.05) ?? Math.ceil(m / 1000) * 1000;
-}
-
+// 縦軸の範囲は lib/readable.ts の yRange（±1.0% 固定、外に出るときだけ ±2%・±5%・±10%）
 /** 位置 t（unix 秒）にいちばん近い点の番号。点が無ければ null */
 export function nearest(pts: readonly HistPoint[], t: number): number | null {
   if (pts.length === 0) return null;
@@ -63,10 +54,4 @@ export function naSpans(pts: readonly HistPoint[], t1: number): [number, number]
   return out;
 }
 
-/** 範囲外の区間を、表示する時間の範囲に切って返す（背景の薄い色）。10 分に届いたか、向き */
-export function shadeSpans(episodes: readonly Episode[], t0: number, t1: number): { a: number; b: number; dir: 1 | -1; sustained: boolean }[] {
-  return episodes
-    .map((e) => ({ a: Math.max(e.startSec, t0), b: Math.min(e.endSec ?? t1, t1), dir: e.dir, sustained: e.sustained }))
-    .filter((s) => s.b > s.a || (s.b === s.a && s.a >= t0 && s.a <= t1))
-    .map((s) => (s.b === s.a ? { ...s, b: Math.min(s.a + 120, t1) } : s));
-}
+// 背景に色を付ける区間は lib/readable.ts の shadeSustained（10 分以上続いた区間だけ）

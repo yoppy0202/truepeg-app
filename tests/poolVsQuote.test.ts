@@ -136,7 +136,8 @@ describe("文言（指示 22）", () => {
     expect(en["tok.card.exec.n"]).toContain("Not a guaranteed fill");
     expect(ja["tok.card.exec"]).toBe("見積もり（$1,000）");
     expect(ja["tok.card.exec.n"]).toContain("約定を保証するものではありません");
-    expect(en["board.sub"]).toContain("checked against a routed quote. When the pool and the quote disagree, TruePeg shows both.");
+    expect(en["board.sub"]).toBe("Tokenized stocks on Solana, compared with 24/7 futures at the same moment. A premium or discount is shown only after it has lasted 10 minutes.");
+    expect(ja["board.sub"]).toBe("Solana 上のトークン化株を、24時間動く先物と同じ時刻どうしで比べます。割高・割安は、10分続いたものだけを表示します。");
     expect(en["tok.routeNote"]).toBe("This quote does not route through the pools listed below.");
     expect(en["v.differ"]).toBe("Pool and quote differ");
     expect(ja["v.differ"]).toBe("プールと見積もりが不一致");

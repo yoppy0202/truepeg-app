@@ -1,17 +1,15 @@
 "use client";
 
 import { useT } from "@/app/i18n";
+import { durationText } from "@/lib/episodeText";
 import { hhmm } from "@/lib/format";
 import { SUSTAIN_SEC } from "@/lib/params";
 import type { Sustain } from "@/lib/sustain";
 
-/** 続いている時間の言葉（「25 min」「3h 10m」。日本語は「25 分」「3時間10分」） */
+/** 続いている時間の言葉（「25 min」「3h 10m」。日本語は「25分」「3時間10分」）。組み立ては lib/episodeText.ts の durationText の 1 か所 */
 export function useDuration() {
   const { t } = useT();
-  return (sec: number) => {
-    const m = Math.max(0, Math.floor(sec / 60));
-    return m >= 60 ? t("dur.hm", { h: Math.floor(m / 60), m: m % 60 }) : t("dur.min", { n: m });
-  };
+  return (sec: number) => durationText(t, sec);
 }
 
 /** Premium / Discount の横に出す、続いている時間（「for 25 min」） */

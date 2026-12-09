@@ -33,7 +33,7 @@ describe("指示 17-1: 流動性の確認中は結論を書かない", () => {
     const { translate } = await import("@/lib/i18n");
     expect(translate("en", "board.card.liq.verifying", { n: 3, m: 35 })).toBe("Verifying… (3 of 35 so far)");
     expect(translate("en", "board.card.liq.reading")).toBe("Reading pool token accounts on Solana");
-    expect(translate("ja", "board.card.liq.verifying", { n: 3, m: 35 })).toContain("35 件中 3 件");
+    expect(translate("ja", "board.card.liq.verifying", { n: 3, m: 35 })).toContain("35件中 3件");
   });
 });
 

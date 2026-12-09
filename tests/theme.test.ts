@@ -112,7 +112,7 @@ describe("辞書: 英語と日本語のキーが一致する", () => {
   });
   it("translate: {名前} を埋める。無いキーは英語を出す", () => {
     expect(translate("en", "board.card.liq.v", { n: 31, m: 35 })).toBe("31 of 35");
-    expect(translate("ja", "board.card.liq.v", { n: 31, m: 35 })).toBe("35 件中 31 件");
+    expect(translate("ja", "board.card.liq.v", { n: 31, m: 35 })).toBe("35件中 31件");
     const fake = "no.such.key" as keyof typeof en;
     expect(translate("ja", fake)).toBeUndefined();
   });

@@ -1,7 +1,8 @@
 // 指示 28 第 2 部: 区間のまとめ方・統計の数え方・グラフの値の読み上げ・間引き
 import { describe, expect, it } from "vitest";
 import { attachHistory } from "@/lib/board";
-import { RANGES, naSpans, nearest, runs, shadeSpans, windowOf, yMax } from "@/lib/devChart";
+import { RANGES, naSpans, nearest, runs, windowOf } from "@/lib/devChart";
+import { shadeSustained, yRange } from "@/lib/readable";
 import { episodeItem, pointLabel, pointText, statsText, tokenLine, type Tr } from "@/lib/episodeText";
 import { episodesOf, historyOf, sparkOf, statsOf, thin, SPARK_MAX, type Episode, type HistPoint } from "@/lib/episodes";
 import { translate } from "@/lib/i18n";
@@ -123,7 +124,7 @@ describe("統計の文（英語・日本語）", () => {
     expect(s.title).toBe("Episodes in the last 24 hours");
     expect(s.summary).toBe("6 episodes lasted 10+ minutes across 4 tokens. Median time back inside the band: 27 min (shortest 12 min, longest 3h 5m). 2 are still ongoing.");
     expect(s.note).toBe("Past episodes, not a forecast.");
-    expect(statsText(ja, statsOf(es, T0, NOW)).summary).toBe("4 銘柄で、10 分以上続いた区間が 6 件ありました。 範囲内に戻るまでの時間の中央値は 27 分（最短 12 分、最長 3時間5分）。 2 件はまだ続いています。");
+    expect(statsText(ja, statsOf(es, T0, NOW)).summary).toBe("4 銘柄で、10分以上続いた区間が6件ありました。 範囲内に戻るまでの時間の中央値は 27分（最短 12分、最長 3時間5分）。 2件はまだ続いています。");
   });
 
   it("件数 0 / 記録が 24 時間未満 / 3 件未満", () => {
@@ -150,7 +151,7 @@ describe("統計の文（英語・日本語）", () => {
   it("この銘柄だけの 1 行", () => {
     expect(tokenLine(en, [ep({ durationSec: 45 * MIN, startSec: T0 + 3600 }), ep({ durationSec: 18 * MIN })])).toBe("This token: 2 episodes in the last 24 hours, 18 min and 45 min.");
     expect(tokenLine(en, [ep({ sustained: false })])).toBe("This token: no episode has lasted 10 minutes in the recorded period.");
-    expect(tokenLine(ja, [ep({ durationSec: 18 * MIN })])).toBe("この銘柄: 直近 24 時間に 1 件、18 分。");
+    expect(tokenLine(ja, [ep({ durationSec: 18 * MIN })])).toBe("この銘柄: 直近 24時間に1件、18分。");
   });
 
   it("区間の 1 行: 「Discount · 12:40–13:25 UTC · 45 min · up to Buy −1.9%」「brief · 14:02–14:06 UTC · 4 min」", () => {
@@ -174,10 +175,13 @@ describe("グラフ: 点の値の読み上げと計算", () => {
     expect(pointLabel(en, pt(T0 + 5 * MIN, "out", -1), [ep({ dir: -1, sustained: false, endSec: T0 + 8 * MIN, durationSec: 8 * MIN })])).toBe("Outside the band (brief)");
   });
 
-  it("値の 1 行（時刻・状態・プールの差・幅・Sell/Buy）。比べられなかった回は理由つき。日本語も", () => {
+  it("値の 1 行（指示 29: 時刻・Sell・Buy・幅・状態）。Pool quote が無い回はプール価格の差。比べられなかった回は理由つき。日本語も", () => {
     const p = pt(T0 + 12 * MIN, "out", -1, { dev: -95, band: 40, sell: -80, buy: -120 });
-    expect(pointText(en, p, [e])).toBe("15:12 UTC · Discount · Pool −0.95% · band ±0.40% · Sell −0.80% / Buy −1.20%");
-    expect(pointText(ja, p, [e])).toBe("15:12 UTC · 割安 · プール −0.95% · 幅 ±0.40% · Sell −0.80% / Buy −1.20%");
+    expect(pointText(en, p, [e])).toBe("15:12 UTC · Sell −0.80% · Buy −1.20% · band ±0.40% · Discount");
+    expect(pointText(ja, p, [e])).toBe("15:12 UTC · 売り −0.80% · 買い −1.20% · 幅 ±0.40% · 割安");
+    const q = pt(T0, "in", 0, { dev: 10, band: 20 });
+    expect(pointText(en, q, [])).toBe("15:00 UTC · Pool +0.10% · band ±0.20% · In line");
+    expect(pointText(ja, q, [])).toBe("15:00 UTC · プール +0.10% · 幅 ±0.20% · 範囲内");
     expect(pointText(en, pt(T0, "na"), [])).toBe("15:00 UTC · Not comparable (warming up)");
   });
 
@@ -189,13 +193,16 @@ describe("グラフ: 点の値の読み上げと計算", () => {
     expect(windowOf([], 6).pts).toEqual([]);
   });
 
-  it("nearest: 位置にいちばん近い点。yMax: 値・幅・Sell・Buy が収まる切りのよい上限", () => {
+  it("nearest: 位置にいちばん近い点。yRange: 既定は ±1.0% 固定、外に出るときだけ ±2%・±5%・±10%", () => {
     const pts = [pt(T0, "in"), pt(T0 + 100, "in"), pt(T0 + 500, "in")];
     expect(nearest(pts, T0 + 90)).toBe(1);
     expect(nearest(pts, T0 + 400)).toBe(2);
     expect(nearest([], T0)).toBeNull();
-    expect(yMax([pt(T0, "in", 0, { dev: 30, band: 40 })])).toBe(50);
-    expect(yMax([pt(T0, "out", 1, { dev: 30, band: 40, sell: 210 })])).toBe(500);
+    expect(yRange([pt(T0, "in", 0, { dev: 30, band: 40 })])).toBe(100);
+    expect(yRange([pt(T0, "in", 0, { dev: 100, band: 40 })])).toBe(100); // ちょうど 1.0% は広げない
+    expect(yRange([pt(T0, "out", 1, { dev: 30, band: 40, sell: 110 })])).toBe(200);
+    expect(yRange([pt(T0, "out", 1, { dev: 30, band: 40, sell: 210 })])).toBe(500);
+    expect(yRange([pt(T0, "out", 1, { dev: 30, band: 40, buy: -510 })])).toBe(1000);
   });
 
   it("runs: 15 分より空いたところと、値の無い点で線を切る", () => {
@@ -204,10 +211,12 @@ describe("グラフ: 点の値の読み上げと計算", () => {
     expect(r.map((x) => x.length)).toEqual([2, 1, 1]);
   });
 
-  it("naSpans（斜線）・shadeSpans（範囲外の背景）", () => {
+  it("naSpans（斜線）・shadeSustained（10 分以上続いた区間だけ背景を塗る）", () => {
     const pts = [pt(T0, "in"), pt(T0 + 5 * MIN, "na"), pt(T0 + 9 * MIN, "in")];
     expect(naSpans(pts, T0 + 9 * MIN)).toEqual([[T0 + 5 * MIN, T0 + 9 * MIN]]);
-    expect(shadeSpans([e], T0 - 600, T0 + 20 * MIN)).toEqual([{ a: T0, b: T0 + 20 * MIN, dir: -1, sustained: true }]);
+    expect(shadeSustained([e], T0 - 600, T0 + 20 * MIN)).toEqual([{ a: T0, b: T0 + 20 * MIN, dir: -1, ongoing: false, maxDevBps: 100, durationSec: 30 * MIN }]);
+    // 短い逸脱（sustained: false）は塗らない
+    expect(shadeSustained([ep({ sustained: false, startSec: T0, endSec: T0 + 6 * MIN, durationSec: 6 * MIN })], T0 - 600, T0 + 20 * MIN)).toEqual([]);
   });
 });
 
