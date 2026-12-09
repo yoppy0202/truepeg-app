@@ -50,9 +50,10 @@ describe("結論の一文（状態ごと・英日）", () => {
 describe("3 行の表（Pool quote があるとき・無いとき）", () => {
   const pq = { state: "ok" as const, sellPerShare: 99.88, buyPerShare: 100.18, midPerShare: 100.03, midDeviationBps: 3, feeRate: 0.0025 };
   const exe = { sell: 99.9, buy: 100.16 };
-  it("Pool quote あり: 売り・買いは Pool quote（引き戻す前のドルは raw）。routed quote は表の下の 1 行", () => {
+  it("Pool quote あり: 価格も差も、参照の時刻に引き戻した値（判定に使う値）。引き戻す前は rawNow に分ける。routed quote は表の下の 1 行", () => {
     const t = priceTable({ refPrice: 100, poolQuote: { ...pq, raw: { sellPerShare: 99.5, buyPerShare: 99.8, midPerShare: 99.65 } }, executable: exe, lastPrice: 100.1, lastBps: 10 });
-    expect(t.rows.map((r) => [r.key, r.routed, r.price])).toEqual([["sell", false, 99.5], ["buy", false, 99.8]]);
+    expect(t.rows.map((r) => [r.key, r.routed, r.price])).toEqual([["sell", false, 99.88], ["buy", false, 100.18]]);
+    expect(t.rawNow).toEqual({ sell: 99.5, buy: 99.8 });
     expect(t.rows[0].bps).toBeCloseTo(-12, 5);
     expect(t.rows[1].bps).toBeCloseTo(18, 5);
     expect(routedLineText(en, t.routedLine as { sellBps: number; buyBps: number })).toBe("Routed quote: Sell −0.10% / Buy +0.16% (not a guaranteed fill)");
