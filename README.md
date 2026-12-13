@@ -1,6 +1,6 @@
 # TruePeg
 
-Is this tokenized stock priced right? TruePeg corrects the prices of tokenized stocks (xStocks) on Solana for the onchain multiplier, compares them with 24/7 perpetual futures at the same moment, and shows a confidence range, so you can tell a real premium from noise before you trade.
+**Is that premium real?** Most trackers show you the gap between a tokenized stock on Solana and the real share. TruePeg checks whether you can trust that gap: it compares the pool with 24/7 futures at the same moment, waits until a gap has lasted 10 minutes before calling it a premium or discount, and shows how much you can actually trade at that price.
 
 - Live demo: https://truepeg.onrender.com
 - Demo video: (to be added)
@@ -15,9 +15,11 @@ Is this tokenized stock priced right? TruePeg corrects the prices of tokenized s
 
 A premium on a tokenized stock is easy to misread. Three things fool most comparisons, and none of them is the stock moving. TruePeg is built around them:
 
-1. **The multiplier.** One token is not always one share: dividends and splits change the onchain multiplier. Ignore it and STRCx looks 10.9% above the stock (2026-12-03); corrected, the gap is about +0.02%.
-2. **The time lag.** The futures reference is about 10 minutes old, so comparing it with the pool price *now* turns a gap that closes in minutes into a "premium". TruePeg compares both at the same moment and calls a gap a premium or discount only after it has lasted 10 minutes.
-3. **The apparent liquidity.** TSLAx reported $1.9M of liquidity on 2026-12-09, but moving the price 1% took about $25k. TruePeg computes the cost of a swap from the pool's own state instead of the constant-product (x·y=k) guess.
+1. **The time lag.** The futures reference is about 10 minutes old, so comparing it with the pool price *now* turns a gap that closes in minutes into a "premium". TruePeg compares both at the same moment and calls a gap a premium or discount only after it has lasted 10 minutes.
+2. **The apparent liquidity.** TSLAx reported $1.9M of liquidity on 2026-12-09, but moving the price 1% took about $25k. TruePeg computes the cost of a swap from the pool's own state instead of the constant-product (x·y=k) guess.
+3. **The multiplier.** One token is not always one share: dividends and splits change the onchain multiplier. Ignore it and STRCx looks 10.9% above the stock (2026-12-03); corrected, the gap is about +0.02%. Correcting for the multiplier is necessary, but it is the easy part.
+
+**What TruePeg will not do.** It does not call a premium from a single reading, from a pool with no recent trades, from a pool whose reported liquidity is not there onchain, or from a look-alike token. Those rows say "Not comparable" and give the reason.
 
 TruePeg never says to buy, sell or wait, never asks you to connect a wallet, and never uses look-alike tokens (a name search returns fakes, such as a "BRK.Bx" pool with $4.9M of liquidity priced at $0.01).
 
@@ -104,7 +106,7 @@ git clone https://github.com/yoppy0202/truepeg-app.git
 cd truepeg-app
 cp .env.example .env.local   # then fill in COINGECKO_API_KEY (a CoinGecko Pro API key)
 npm ci && npm run dev        # http://localhost:3000
-npm test                     # 624 unit tests (vitest, 47 files)
+npm test                     # 625 unit tests (vitest, 47 files)
 npm run build && npm start   # production build (then: npm run check:bundle)
 ```
 
