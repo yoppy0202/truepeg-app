@@ -9,7 +9,7 @@ Is this tokenized stock priced right? TruePeg corrects the prices of tokenized s
 
 ![TruePeg Board: tokenized stocks against the futures reference, with a confidence range](docs/screens/board.png)
 
-*The Board, from the live site (2026-12-13 02:32 UTC, US market closed).*
+*The Board, from the live site (2026-12-13 03:17 UTC, US market closed). The small figure to the right of each bar is that row's confidence range (for example ±0.63%).*
 
 ## What makes it different
 
@@ -27,15 +27,15 @@ All four are the live site (https://truepeg.onrender.com), English, Dark, 1280 p
 
 ![Token page: GLDx](docs/screens/token.png)
 
-*Token page (GLDx): the prices right now, the gap to the reference over time, and the pools. Captured 2026-12-13 02:33 UTC; the 11 brief moves in the record were all shorter than 10 minutes, so none was called a premium or discount.*
+*Token page (GLDx): the prices right now, the gap to the reference over time, and the pools. Captured 2026-12-13 03:17 UTC; the record is about 35 minutes old (the server restarted at 02:37 UTC) and holds one brief move, shorter than 10 minutes, so it was not called a premium or discount.*
 
 ![Check a trade: TSLAx, sell $10,000](docs/screens/check.png)
 
-*Check a trade (sell $10,000 of TSLAx; no address entered): five checks, the cost at that size, and a size ladder. Captured 2026-12-13 02:32 UTC.*
+*Check a trade (sell $10,000 of TSLAx; no address entered): five checks, the cost at that size, and a size ladder. Captured 2026-12-13 03:15 UTC.*
 
 ![How it works: three ways a premium can fool you](docs/screens/method.png)
 
-*How it works: the three ways a premium can fool you, with dated examples. Captured 2026-12-13 02:33 UTC.*
+*How it works: the three ways a premium can fool you, with dated examples. Captured 2026-12-13 03:15 UTC.*
 
 ## How it decides
 

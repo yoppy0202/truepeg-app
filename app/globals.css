@@ -325,12 +325,12 @@ td.single { text-align: center; }
 /* 表: 行の高さは一定（1 行 56px）。見出しは固定（画面の上に付く）。行全体が詳細へのリンク */
 .table-wrap.board { overflow: visible; }
 .table-wrap.board table { table-layout: auto; }
-.table-wrap.board th { position: sticky; top: 0; z-index: 3; background: var(--surface); white-space: nowrap; padding: 10px 14px; }
+.table-wrap.board th { position: sticky; top: 0; z-index: 3; background: var(--surface); white-space: nowrap; padding: 10px 10px; }
 .table-wrap.board th:first-child { border-top-left-radius: var(--r); left: auto; }
 .table-wrap.board th:last-child { border-top-right-radius: var(--r); }
 .table-wrap.board td { position: static; box-shadow: none; }
 .table-wrap.board th:first-child { box-shadow: none; }
-.table-wrap.board td { height: 56px; padding: 6px 14px; background: var(--card); }
+.table-wrap.board td { height: 56px; padding: 6px 10px; background: var(--card); }
 .table-wrap.board tbody tr:last-child td:first-child { border-bottom-left-radius: var(--r); }
 .table-wrap.board tbody tr:last-child td:last-child { border-bottom-right-radius: var(--r); }
 tr.trow { position: relative; }
