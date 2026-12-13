@@ -11,6 +11,7 @@ import { TokenIcon } from "@/app/tokenIcon";
 import { WithinBand, bandAria } from "@/app/withinBand";
 import { ariaSort, depthOf, feeNote, legsOf, nextSort, reasonCounts, reasonOf, type SortKey, type SortState } from "@/lib/boardLayout";
 import { isChecking, labelOf, quoteAgeMin } from "@/lib/boardView";
+import { durationText } from "@/lib/episodeText";
 import { hhmm, lastTradeLabel, pct, pctAbs, usd } from "@/lib/format";
 import { SUSTAIN_SEC } from "@/lib/params";
 import type { BoardRow } from "@/lib/types";
@@ -48,7 +49,7 @@ export function chipTip(r: BoardRow, { t, d }: Pick<T, "t" | "d">): string | nul
   const parts: string[] = [];
   if (label === "Watching") {
     parts.push(t("watch.tip"));
-    if (r.sustain) parts.push(t("watch.note", { t: hhmm(r.sustain.sinceSec), n: Math.floor(r.sustain.durationSec / 60), m: SUSTAIN_SEC / 60 }));
+    if (r.sustain) parts.push(t("watch.note", { t: hhmm(r.sustain.sinceSec), d: durationText(t, r.sustain.durationSec), m: SUSTAIN_SEC / 60 }));
   }
   const note = rowNote(r, { t, d });
   if (note) parts.push(note);
@@ -89,10 +90,12 @@ function Within({ r, t }: { r: BoardRow; t: T["t"] }) {
   const label = t(labelOf(r) === "In line" ? "board.within.aria" : "board.within.ariaOut", a);
   const l = legsOf(r);
   // 太い線 = このプールで売る価格〜買う価格。無い行は最後の約定の点だけ
-  if (!nc && l.sell !== null && l.buy !== null) {
-    return <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteSides={{ sellBps: l.sell, buyBps: l.buy }} bandBps={r.bandBps} label={label} labelNone={t("board.within.none")} />;
-  }
-  return <WithinBand hollow={isChecking(r)} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={label} labelNone={t("board.within.none")} />;
+  const bar = !nc && l.sell !== null && l.buy !== null
+    ? <WithinBand deviationBps={r.poolDeviationBps ?? r.deviationBps} poolQuoteSides={{ sellBps: l.sell, buyBps: l.buy }} bandBps={r.bandBps} label={label} labelNone={t("board.within.none")} />
+    : <WithinBand hollow={isChecking(r)} deviationBps={nc ? null : r.deviationBps} bandBps={nc ? null : r.bandBps} label={label} labelNone={t("board.within.none")} />;
+  // バーの右に、その行の信頼幅（帯の半幅）を数字で添える。バーだけでは「範囲内」の理由（幅がどれだけか）が読めない
+  if (nc || r.bandBps == null) return bar;
+  return <span className="wb-row">{bar}<span className="wb-band" translate="no">±{pctAbs(r.bandBps)}</span></span>;
 }
 
 function Depth({ r, t }: { r: BoardRow; t: T["t"] }) {

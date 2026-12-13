@@ -179,6 +179,9 @@ dl.glossary dd { margin: 2px 0 0; color: var(--muted); }
 .wb .dot.small { top: 6px; width: 4px; height: 4px; margin-left: -2px; margin-top: 0; border-width: 1px; background: var(--warn); border-color: var(--card); }
 .badge.onchain { border-color: var(--fg); }
 .wb.na { border: 1px dashed var(--muted); border-radius: 8px; height: 12px; margin-top: 2px; }
+/* バーの右に、その行の信頼幅（±0.85%）を小さく添える */
+.wb-row { display: inline-flex; align-items: center; gap: var(--s2); white-space: nowrap; }
+.wb-band { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* 結論の一文（チップの直下）と「いまの価格」カード（指示 29）: 一文 → 3 行の表 → 補助の目盛り図 */
 .conclusion { font-size: 17px; font-weight: 600; margin: var(--s2) 0 0; max-width: 80ch; }

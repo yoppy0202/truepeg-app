@@ -172,7 +172,8 @@ describe("継続時間と注記の言葉", () => {
     expect(translate("en", "sustain.for", { d: translate("en", "dur.min", { n: 25 }) })).toBe("for 25 min");
     expect(translate("en", "sustain.for", { d: translate("en", "dur.hm", { h: 3, m: 10 }) })).toBe("for 3h 10m");
     expect(translate("ja", "sustain.for", { d: translate("ja", "dur.min", { n: 25 }) })).toBe("25分継続");
-    expect(translate("en", "watch.note", { t: "12:40", n: 4, m: 10 })).toBe("Outside the band since 12:40 UTC (4 min). Shown as a premium or discount once it has lasted 10 minutes.");
-    expect(translate("ja", "watch.note", { t: "12:40", n: 4, m: 10 })).toBe("12:40 UTC から範囲外です（4分）。10分続いたら、割高・割安として表示します。");
+    expect(translate("en", "watch.note", { t: "12:40", d: "4 min", m: 10 })).toBe("Outside the band since 12:40 UTC (4 min). Shown as a premium or discount once it has lasted 10 minutes.");
+    expect(translate("en", "watch.note", { t: "12:40", d: translate("en", "dur.lt1"), m: 10 })).toContain("(<1 min)");
+    expect(translate("ja", "watch.note", { t: "12:40", d: "4分", m: 10 })).toBe("12:40 UTC から範囲外です（4分）。10分続いたら、割高・割安として表示します。");
   });
 });

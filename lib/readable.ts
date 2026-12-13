@@ -45,7 +45,7 @@ export function conclusionOf(t: Tr, d: (s: string) => string, c: ConclusionInput
 
 /** Watching の注記: 「Outside the band since HH:MM UTC (N min). Shown as a premium or discount once it has lasted 10 minutes.」。起動から間もないときは再起動の注を添える */
 export function watchText(t: Tr, s: Sustain): string {
-  const base = t("watch.note", { t: hhmm(s.sinceSec), n: Math.floor(s.durationSec / 60), m: SUSTAIN_SEC / 60 });
+  const base = t("watch.note", { t: hhmm(s.sinceSec), d: durationText(t, s.durationSec), m: SUSTAIN_SEC / 60 });
   return s.nearRestart ? `${base} (${t("watch.restart")})` : base;
 }
 
@@ -211,14 +211,19 @@ export function windowEpisodes(episodes: readonly Episode[], t0: number, t1: num
 /** 「Last 6 hours: outside the band for 10+ minutes once (Premium, 1h 30m). 2 brief moves are not used for the verdict.」 */
 export const SHORT_RECORD_SEC = 30 * 60;
 /** opts.recordSec = 記録の実際の長さ（秒）。表示期間より短いときは「Since HH:MM UTC (9 min of records): …」と実際の長さで言い、30 分未満なら末尾に「Too short to say much.」。
- *  opts.comparable = false（比べられた観測が 1 つも無い）なら、範囲内とは言わない */
-export function chartSummary(t: Tr, rangeH: number, episodes: readonly Episode[], t0: number, t1: number, opts: { recordSec?: number; comparable?: boolean } = {}): string {
+ *  opts.comparable = false（比べられた観測が 1 つも無い）なら、範囲内とは言わない。
+ *  opts.nowOut = 最新の観測がいま範囲外（続いている時間 durationSec）。10 分に届いた続いている区間があれば、それを数えた通常の文（「ongoing」つき）。
+ *  届いていなければ（Watching）、現在の状態を先に言い、「それ以前」の分は続いている区間を除いて数える */
+export function chartSummary(t: Tr, rangeH: number, episodes: readonly Episode[], t0: number, t1: number, opts: { recordSec?: number; comparable?: boolean; nowOut?: { durationSec: number } | null } = {}): string {
   const rec = opts.recordSec ?? rangeH * 3600;
   const partial = rec < rangeH * 3600;
   const tail = rec < SHORT_RECORD_SEC ? t("chart.sum.short") : "";
   const head = partial ? t("chart.sum.headSince", { t: hhmm(t1 - rec), d: durationText(t, rec) }) : t("chart.sum.head", { h: rangeH });
   if (opts.comparable === false) return head + t("chart.sum.nocmp") + tail;
-  return chartSummaryBody(t, head, episodes, t0, t1) + tail;
+  const watching = opts.nowOut && !episodes.some((e) => e.ongoing && e.sustained);
+  if (!opts.nowOut || !watching) return chartSummaryBody(t, head, episodes, t0, t1) + tail;
+  const before = partial ? t("chart.sum.beforeSince", { t: hhmm(t1 - rec) }) : t("chart.sum.before", { h: rangeH });
+  return t("chart.sum.now", { d: durationText(t, opts.nowOut.durationSec) }) + chartSummaryBody(t, before, episodes.filter((e) => !e.ongoing), t0, t1) + tail;
 }
 
 function chartSummaryBody(t: Tr, head: string, episodes: readonly Episode[], t0: number, t1: number): string {

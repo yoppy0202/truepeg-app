@@ -5,6 +5,7 @@ import type { Episode, HistPoint } from "@/lib/episodes";
 import { en as enDict } from "@/lib/i18n/en";
 import { ja as jaDict } from "@/lib/i18n/ja";
 import { dynJa } from "@/lib/i18n/dyn";
+import { hhmm } from "@/lib/format";
 import { translate } from "@/lib/i18n";
 import { axisPct, chartSummary, conclusionOf, hasPoolQuote, priceTable, quoteSegments, routedLineText, scaleRange, scaleTicks, shadeLabel, shadeSustained, spreadLabels, watchText, yRange, type ConclusionInput } from "@/lib/readable";
 
@@ -169,6 +170,16 @@ describe("グラフの上の要約の一文（0 回・1 回・複数回）", () 
   it("表示期間の外の区間は数えない。短い逸脱 1 回は単数形", () => {
     expect(chartSummary(en, 2, [ep({ startSec: T0 - 600 * MIN, endSec: T0 - 500 * MIN })], t0, t1)).toBe("Last 2 hours: stayed within the band.");
     expect(chartSummary(en, 6, brief(1), t0, t1)).toContain("1 brief move is not used");
+  });
+  it("いま範囲外（Watching）: 現在の状態を先に言い、続いている短い区間は「それ以前」に数えない", () => {
+    const cur = ep({ sustained: false, ongoing: true, endSec: null, startSec: T0 + 299 * MIN, durationSec: 0 });
+    expect(chartSummary(en, 6, [cur], t0, t1, { recordSec: 40 * MIN, nowOut: { durationSec: 0 } })).toBe("Outside the band right now (<1 min). Before that, since " + hhmm(t1 - 40 * MIN) + " UTC: stayed within the band.");
+    expect(chartSummary(ja, 6, [cur], t0, t1, { recordSec: 40 * MIN, nowOut: { durationSec: 0 } })).toBe("いまは範囲外です（1分未満）。それ以前は、" + hhmm(t1 - 40 * MIN) + " UTC から範囲内でした。");
+    expect(chartSummary(en, 6, [cur, ...brief(1)], t0, t1, { nowOut: { durationSec: 4 * MIN } })).toBe("Outside the band right now (4 min). Before that, in the last 6 hours: no move outside the band lasted 10 minutes. 1 brief move is not used for the verdict.");
+  });
+  it("いま範囲外でも、10 分に届いて続いている区間はその区間を数えた通常の文", () => {
+    const xs = [ep({ endSec: null, ongoing: true, durationSec: 25 * MIN })];
+    expect(chartSummary(en, 6, xs, t0, t1, { nowOut: { durationSec: 25 * MIN } })).toBe("Last 6 hours: outside the band for 10+ minutes once (Premium, 25 min, ongoing).");
   });
 });
 

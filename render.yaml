@@ -6,7 +6,7 @@ services:
   - type: web
     name: truepeg
     runtime: node
-    plan: free # 明記する（省略すると有料が既定になるおそれがあるため）。有料（starter）にするかは保留で、Yoppy が決める。free は 15 分使われないと止まり、メモリのキャッシュが消える（README の Running in production。/api/warm で起こしておく）
+    plan: starter # 明記する（省略すると有料が既定になるおそれがあるため）。審査期間（〜12/22）だけ有料。Yoppy の決定 2026-12-13。終わったら free に戻す。free は 15 分使われないと止まり、メモリのキャッシュが消える（README の Running in production。/api/warm で起こしておく）
     numInstances: 1
     buildCommand: npm ci && npm run build
     startCommand: npm start
