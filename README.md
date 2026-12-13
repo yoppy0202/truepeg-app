@@ -37,7 +37,7 @@ All four are the live site (https://truepeg.onrender.com), English, Dark, 1280 p
 
 ![How it works: three ways a premium can fool you](docs/screens/method.png)
 
-*How it works: the three ways a premium can fool you, with dated examples. Captured 2026-12-13 03:15 UTC.*
+*How it works: the three ways a premium can fool you, with dated examples. Captured 2026-12-13 04:45 UTC.*
 
 ## How it decides
 
