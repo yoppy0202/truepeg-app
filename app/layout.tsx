@@ -9,7 +9,7 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 
 const TITLE = "TruePeg — is that premium real?";
-const DESCRIPTION = "Per-share price of Solana tokenized stocks, corrected by the onchain multiplier and shown with a confidence range. Read-only; no wallet connection.";
+const DESCRIPTION = "Is that premium real? TruePeg compares tokenized stocks on Solana with 24/7 futures at the same moment, and calls a premium or discount only after it has lasted 10 minutes.";
 
 export const metadata: Metadata = {
   // 公開 URL が決まったら SITE_URL（サーバー側の環境変数）に入れる。入れるまで、OGP の画像は相対のまま
