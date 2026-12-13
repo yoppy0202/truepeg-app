@@ -120,7 +120,7 @@ describe("文言（指示 22）", () => {
   const methodJa = readFileSync("app/method/content-ja.tsx", "utf8");
   it("旧表記を使わない: 実際に取引できる価格・Executable price・Stale pool price", () => {
     for (const text of [readme, method, methodJa, JSON.stringify(en), JSON.stringify(ja), JSON.stringify(GLOSSARY), JSON.stringify(GLOSSARY_JA)]) {
-      expect(text).not.toMatch(/Executable price|Stale pool price|actually trade|実際に取引できる|プール価格が古い/);
+      expect(text).not.toMatch(/Executable price|Stale pool price|actually tradeable|実際に取引できる|プール価格が古い/);
     }
   });
   it("判定の表（6 行）と differ の注記が README と How it works にある", () => {

@@ -16,19 +16,19 @@ export function MethodEn() {
       <h2 id="fool-h">Three ways a premium can fool you</h2>
       <div className="fool-grid">
         <article className="fool-card">
-          <h3>1. The multiplier</h3>
-          <p>One token is not always one share. Dividends and splits change the onchain multiplier, and a pool price that ignores it looks wrong by exactly that factor. TruePeg divides every pool price by the effective multiplier first.</p>
-          <p className="fool-eg"><strong>Example (STRCx, 2026-12-03):</strong> pool price $109.48, multiplier 1.10916, reference $98.69. Ignore the multiplier and STRCx looks 10.9% above the stock; corrected, the gap is about +0.02%.</p>
-        </article>
-        <article className="fool-card">
-          <h3>2. The time lag</h3>
+          <h3>1. The time lag</h3>
           <p>The reference price is about 10 minutes old. Compared with the pool price <em>now</em>, a gap that closes within a few minutes looks like a premium or discount. TruePeg compares the two at the same time, and only calls a gap a premium or discount once it has lasted 10 minutes.</p>
           <p className="fool-eg"><strong>Example (2026-12-09):</strong> four tokens were outside their band on the Board for under a minute. All four were marked Watching; none was called a premium or discount.</p>
         </article>
         <article className="fool-card">
-          <h3>3. The apparent liquidity</h3>
+          <h3>2. The apparent liquidity</h3>
           <p>A pool can show a large liquidity figure while very little sits near the price. Estimating a concentrated-liquidity pool with the constant-product formula (x·y=k) misjudges the slippage badly. TruePeg computes it from the pool&apos;s actual state.</p>
           <p className="fool-eg"><strong>Example (TSLAx, 2026-12-09):</strong> reported liquidity $1.9M, but moving the price 1% takes about $25k.</p>
+        </article>
+        <article className="fool-card">
+          <h3>3. The multiplier</h3>
+          <p>One token is not always one share. Dividends and splits change the onchain multiplier, and a pool price that ignores it looks wrong by exactly that factor. TruePeg divides every pool price by the effective multiplier first. Correcting for the multiplier is necessary, but it is the easy part.</p>
+          <p className="fool-eg"><strong>Example (STRCx, 2026-12-03):</strong> pool price $109.48, multiplier 1.10916, reference $98.69. Ignore the multiplier and STRCx looks 10.9% above the stock; corrected, the gap is about +0.02%.</p>
         </article>
       </div>
     </section>
