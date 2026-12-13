@@ -43,6 +43,9 @@ describe("How it works の冒頭「3 つの見誤り」（指示 31 第 2 部）
 });
 
 describe("OGP（指示 31 第 2 部）", () => {
+  it("説明文は新しい 1 文（指示 34）", () => {
+    expect(layout).toContain("Is that premium real? TruePeg compares tokenized stocks on Solana with 24/7 futures at the same moment, and calls a premium or discount only after it has lasted 10 minutes.");
+  });
   it("public/og.png は 1200×630 の静的な画像で、layout の metadata から相対パスで参照する（外部の画像は使わない）", () => {
     const png = readFileSync("public/og.png");
     expect(png.subarray(1, 4).toString()).toBe("PNG");
