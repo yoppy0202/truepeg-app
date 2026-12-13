@@ -113,6 +113,9 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
   };
   const a = active !== null && active < pts.length ? pts[active] : null;
   const recordSec = recordSec0;
+  // いま範囲外か: 最新の点が範囲外なら、続いている区間の時間（区間が無い回の 1 点だけなら 0）
+  const latest = points[points.length - 1];
+  const nowOut = latest && latest.s === "out" ? { durationSec: episodes.find((e) => e.ongoing && e.dir === latest.dir)?.durationSec ?? 0 } : null;
   const long = episodes.filter((e) => e.sustained);
   const brief = episodes.filter((e) => !e.sustained);
 
@@ -127,7 +130,7 @@ export function DevChart({ history, now = null }: { history: TokenHistory; now?:
           ))}
         </div>
       </div>
-      <p className="chart-summary" data-testid="chart-summary">{chartSummary(t, range, episodes, t0, t1, { recordSec, comparable: pts.some((p) => p.s !== "na") })}</p>
+      <p className="chart-summary" data-testid="chart-summary">{chartSummary(t, range, episodes, t0, t1, { recordSec, comparable: pts.some((p) => p.s !== "na"), nowOut })}</p>
       <p className="chart-value" role="status" aria-live="polite">{a ? pointText(t, a, episodes) : t("dev.hint")}</p>
       <div
         className="chart-scroll"

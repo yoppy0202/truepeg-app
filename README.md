@@ -1,21 +1,43 @@
-# TruePeg (working name)
+# TruePeg
 
-Is this tokenized stock priced right? Corrected prices for tokenized stocks on Solana, with a confidence range, and a pre-trade check.
+Is this tokenized stock priced right? TruePeg corrects the prices of tokenized stocks (xStocks) on Solana for the onchain multiplier, compares them with 24/7 perpetual futures at the same moment, and shows a confidence range, so you can tell a real premium from noise before you trade.
 
-![TruePeg Board](docs/screenshots/board.png)
+- Live demo: https://truepeg.onrender.com
+- Demo video: (to be added)
+- Track: Long Tail — Trading & Financial Markets (Superteam × CoinGecko hackathon, Solana)
+- Source: https://github.com/yoppy0202/truepeg-app · Data by [CoinGecko API](https://www.coingecko.com/en/api)
 
-> Screenshots go in `docs/screenshots/` (add `board.png`, `check.png` before submission).
+![TruePeg Board: tokenized stocks against the futures reference, with a confidence range](docs/screens/board.png)
+
+*The Board, from the live site (2026-12-13 02:32 UTC, US market closed).*
 
 ## What makes it different
 
 A premium on a tokenized stock is easy to misread. Three things fool most comparisons, and none of them is the stock moving. TruePeg is built around them:
 
-1. **The multiplier.** One token is not always one share: dividends and splits change the onchain multiplier (Token-2022 `scaledUiAmountConfig`). Ignore it and STRCx looks 10.9% above the stock (2026-12-03: pool $109.48, multiplier 1.10916, reference $98.69); corrected, the gap is about +0.02%. TruePeg divides every pool price by the *effective* multiplier.
-2. **The time lag.** The reference price is about 10 minutes old, so comparing it with the pool price *now* turns a gap that closes in minutes into a "premium". TruePeg compares the two at the same time, and shows Premium / Discount only for a gap that stayed outside the confidence range for 10 minutes or more.
-3. **The apparent liquidity.** Reported liquidity can be far larger than what sits near the price: TSLAx showed $1.9M on 2026-12-09, but moving the price 1% takes about $25k. Estimating a concentrated-liquidity pool with the constant-product formula (x·y=k) misjudges slippage badly, so TruePeg computes it from the pool's state.
+1. **The multiplier.** One token is not always one share: dividends and splits change the onchain multiplier. Ignore it and STRCx looks 10.9% above the stock (2026-12-03); corrected, the gap is about +0.02%.
+2. **The time lag.** The futures reference is about 10 minutes old, so comparing it with the pool price *now* turns a gap that closes in minutes into a "premium". TruePeg compares both at the same moment and calls a gap a premium or discount only after it has lasted 10 minutes.
+3. **The apparent liquidity.** TSLAx reported $1.9M of liquidity on 2026-12-09, but moving the price 1% took about $25k. TruePeg computes the cost of a swap from the pool's own state instead of the constant-product (x·y=k) guess.
 
-Also: look-alike tokens are never used (searching by name returns fakes, such as a "BRK.Bx" pool with $4.9M of liquidity priced at $0.01).
-TruePeg divides each pool price by the *effective* onchain multiplier, compares it with 24/7 perpetual futures, and tells you when a gap is too small to be real. Tokens are built from CoinGecko's RWA list (issuer xStocks, Solana mint starting with `Xs`); look-alike tokens are never used.
+TruePeg never says to buy, sell or wait, never asks you to connect a wallet, and never uses look-alike tokens (a name search returns fakes, such as a "BRK.Bx" pool with $4.9M of liquidity priced at $0.01).
+
+## Screenshots
+
+All four are the live site (https://truepeg.onrender.com), English, Dark, 1280 px wide, real data.
+
+![Token page: GLDx](docs/screens/token.png)
+
+*Token page (GLDx): the prices right now, the gap to the reference over time, and the pools. Captured 2026-12-13 02:33 UTC; the 11 brief moves in the record were all shorter than 10 minutes, so none was called a premium or discount.*
+
+![Check a trade: TSLAx, sell $10,000](docs/screens/check.png)
+
+*Check a trade (sell $10,000 of TSLAx; no address entered): five checks, the cost at that size, and a size ladder. Captured 2026-12-13 02:32 UTC.*
+
+![How it works: three ways a premium can fool you](docs/screens/method.png)
+
+*How it works: the three ways a premium can fool you, with dated examples. Captured 2026-12-13 02:33 UTC.*
+
+## How it decides
 
 **Reference price ± confidence.** The reference price is the median of the 5 most-traded perpetual futures that traded in the last 15 minutes. The confidence range is `max(0.20%, spread across those 5 markets) + time-match uncertainty`. Futures on different venues differ by up to about 0.2%, and futures are not the spot price. The range never goes below 0.20%. CoinGecko republishes each futures row about every 10 minutes, so the reference is up to about 10 minutes older than the live pool price (shown as *Quote age*). The time-match uncertainty is how far the pool price moved between the price samples on either side of the reference time (see *Compared at the same time*). The old "quote age effect" estimate (from the pool's m5 / m15 / m30 price changes) is gone. If the range exceeds 3%, the row is Not comparable (`fast market: prices are moving too quickly to compare`).
 
@@ -78,14 +100,15 @@ xStocks' documentation advises pausing around a multiplier activation but gives 
 Requires Node.js 20+.
 
 ```bash
-git clone https://github.com/yoppy0202/truepeg.git
-cd truepeg
-npm install
-cp .env.example .env.local   # then fill in COINGECKO_API_KEY
-npm run dev                  # http://localhost:3000
-npm test                     # unit tests (vitest)
-npm run build && npm start   # production build
+git clone https://github.com/yoppy0202/truepeg-app.git
+cd truepeg-app
+cp .env.example .env.local   # then fill in COINGECKO_API_KEY (a CoinGecko Pro API key)
+npm ci && npm run dev        # http://localhost:3000
+npm test                     # 624 unit tests (vitest, 47 files)
+npm run build && npm start   # production build (then: npm run check:bundle)
 ```
+
+`.env.example` lists `COINGECKO_API_KEY` (required; the file holds no value) and `SOLANA_RPC_URL` (the public endpoint by default), plus commented-out optional settings for a hosted deployment (`SITE_URL`, `CLIENT_IP_HEADER`, `TRUSTED_PROXY_HOPS`).
 
 Environment variables are read on the server only and are never sent to the browser:
 
@@ -118,11 +141,15 @@ All calls are server-side, cached, and budgeted. Prices and futures are fetched 
 | `/derivatives?rwa_ids=…&contract_type=perpetual&per_page=250` | Perpetual futures for all tokens, paginated. Used as the 24/7 reference | every 120 s (about 6–7 pages) |
 | `/onchain/pools/megafilter?quote_token_preset=rwa_stock` | Pools paired against a stock token (Flow view; 5 pages) | cached 5 min |
 
-A Board refresh costs about 8 calls per 120 seconds. Discovering tokens from the RWA list costs about 230 calls on first load, then is cached for 6–24 hours.
+A Board refresh costs about 8 calls per 120 seconds. Discovering tokens from the RWA list costs about 230 calls on first load, then is cached for 6–24 hours. With nobody viewing, a monitor calling `/api/warm` keeps the daily total near 3,400 calls; the cap (`CG_DAILY_LIMIT`, 6,000 a day in production) stops calls and shows the last snapshot instead.
+
+**Endless pages are guarded.** The `/derivatives` list is paginated. TruePeg stops when a page repeats rows it has already seen (some responses ignore the page number), never reads more than 12 pages, and never makes more than 25 CoinGecko calls in one refresh. After a failure it waits longer each time (1, 2, 5, then 15 minutes) and keeps showing the last good snapshot with its time.
 
 Data by CoinGecko API.
 
 ## How Solana is used
+
+In short: TruePeg reads Solana accounts through RPC (pool vault balances, Token-2022 multipliers, Raydium CLMM pool state and tick arrays), does its own concentrated-liquidity swap arithmetic, and takes route quotes from Jupiter. It is read-only: it never signs and never sends a transaction, and it has no wallet dependency.
 
 - **Multiplier from the chain.** The mint account of each xStock is read with `getMultipleAccounts` (`jsonParsed`, one call for all tokens, cached 5 minutes). The Token-2022 `scaledUiAmountConfig` extension gives `multiplier`, `newMultiplier` and `newMultiplierEffectiveTimestamp`. The effective multiplier is `newMultiplier` once its timestamp has passed, otherwise `multiplier`. A next multiplier is shown when the timestamp is in the future and the value differs, so upcoming changes are visible onchain before they take effect.
 - **Holdings of an address.** Check a trade reads Token-2022 token accounts with `getTokenAccountsByOwner`. For a scaled-UI-amount token the RPC `uiAmount` already includes the multiplier, so the displayed balance is computed from the raw `amount` (`amount ÷ 10^decimals × effective multiplier`); `uiAmount` is never multiplied again.
@@ -144,11 +171,11 @@ Run it as **one long-lived Node process** (`next build` then `next start`), for 
 - Finding the vaults of every pool takes about 1–2 minutes on a cold start with a public RPC (about 20 seconds with a provider RPC, measured 2026-12-04), longer than a typical function time limit on the public RPC. (The Board does not wait for it: the first response came back in about 20 seconds with every row marked `verifying…`.)
 - Keep the instance count at 1 for the same reason.
 
-**Keeping it warm.** A free Render plan stops after 15 minutes without requests, and the in-memory caches are lost with it. Call `GET /api/warm` every few minutes from an external monitor or cron: it refreshes the snapshot only when the last one is 300 seconds old or more (otherwise it calls nothing and returns `{"refreshed":false}`), and it keeps a free instance awake. A paid plan does not need it. While someone views the Board the snapshot is refreshed every 120 seconds as before.
+**Keeping it warm.** `render.yaml` sets the `starter` plan (paid) for the judging period only (until 2026-12-22); it goes back to `free` afterwards. A free Render plan stops after 15 minutes without requests, and the in-memory caches are lost with it. On a free plan, call `GET /api/warm` every few minutes from an external monitor or cron: it refreshes the snapshot only when the last one is 300 seconds old or more (otherwise it calls nothing and returns `{"refreshed":false}`), and it keeps a free instance awake. A paid plan does not need it. While someone views the Board the snapshot is refreshed every 120 seconds as before.
 
 Set `SOLANA_RPC_URL` to a provider endpoint (the public endpoint is rate-limited) and keep the key in the host's environment variables only. `GET /api/health` returns the uptime, the time of the last snapshot, today's CoinGecko call count and limit, the last successful RPC time, the start time, and the state of the futures (reference price) fetch: last success, consecutive failures, the kind of the last failure (for example `http 502`, `network`, `page limit`) and when the next retry is due. **The counters (today's call count, RPC calls) live in memory, so they return to 0 whenever the server restarts; compare them with `startedAt`.** It calls neither CoinGecko nor Solana, so it is safe for health checks and uptime monitors. It never returns keys or URLs.
 
-**CoinGecko budget.** `CG_DAILY_LIMIT` defaults to 6,000 calls per UTC day in production. The key is shared with a separate forward-recording process that uses about 10,000 calls a day (planned to stop after the submission on 2026-12-15), so with a 500,000-call monthly plan the cap keeps this app to at most about 162,000 calls for the rest of December (6,000 × 27 days); with development use and the recorder the estimate is about 340,000, inside the plan. Measured cost (2026-12-04): one snapshot refresh is 10 calls; discovering tokens on a cold start is about 228 calls, then about 490 a day (the 6-hour and 24-hour caches). With nobody viewing and a monitor calling `/api/warm` every minute, a refresh happens about every 5 minutes: about 2,900 + 490 ≈ 3,400 calls a day at most (pinging less often gives fewer refreshes: a refresh needs a snapshot at least 300 seconds old). With nobody requesting at all, it costs nothing. Solana RPC at the same rate: about 430 calls a day for balances and multipliers, plus about 70 for vault discovery every 6 hours.
+**CoinGecko budget.** `CG_DAILY_LIMIT` defaults to 6,000 calls per UTC day in production. The author's key is shared with a separate recording job that uses about 10,000 calls a day (planned to stop after the submission on 2026-12-15), so with a 500,000-call monthly plan the cap keeps this app to at most about 162,000 calls for the rest of December (6,000 × 27 days); with development use and that job the estimate is about 340,000, inside the plan. Measured cost (2026-12-04): one snapshot refresh is 10 calls; discovering tokens on a cold start is about 228 calls, then about 490 a day (the 6-hour and 24-hour caches). With nobody viewing and a monitor calling `/api/warm` every minute, a refresh happens about every 5 minutes: about 2,900 + 490 ≈ 3,400 calls a day at most (pinging less often gives fewer refreshes: a refresh needs a snapshot at least 300 seconds old). With nobody requesting at all, it costs nothing. Solana RPC at the same rate: about 430 calls a day for balances and multipliers, plus about 70 for vault discovery every 6 hours.
 
 ## Security and operation
 
@@ -170,7 +197,15 @@ Set `SOLANA_RPC_URL` to a provider endpoint (the public endpoint is rate-limited
 
 **Dependencies.** `npm audit --omit=dev`: 0 vulnerabilities (2026-12-04).
 
-## Limits and cautions
+## Honest limits
+
+- **The reference price is about 10 minutes old.** CoinGecko republishes each futures row about every 10 minutes. TruePeg compares at the same moment, but a market-wide move can still look like a gap for a few minutes.
+- **A quote is not a fill.** Pool quotes and Jupiter quotes are values at the moment of the request. Stock tokens carry issuer controls (Token-2022 Pausable and TransferHook), so a size that passes in the calculation may not trade for real.
+- **The record is in memory for 24 hours.** Episodes and history are kept in the server's memory only, nothing is written to disk, and a restart clears them (rows say `Warming up` for the first 10–15 minutes).
+- **Pool quote covers Raydium CLMM only** (28 of the 36 listed tokens' main pools, 2026-12-13). Other DEXes show "Pool quote unavailable for this DEX" and are judged from the last trade and a routed quote.
+- **Not investment advice.** TruePeg does not place trades, generate signals or claim returns.
+
+More detail:
 
 - **Futures are not the spot fair price of a stock.** A perpetual future carries its own basis, funding and venue differences; venues commonly differ by 0.15–0.20%. That is why the reference comes with a confidence range, and why a gap inside it is shown as `In line`. The same-time comparison fixes the reference lag, not the futures' own basis: the futures rows of different venues are not all stamped at the same moment, so a market-wide move can still look like a gap (hence `Reference may be lagging`). History is sampled once per refresh (about every 2 minutes with visitors, about every 5 minutes with only `/api/warm`), so the time match is as coarse as that.
 - **Pool prices are last-trade prices.** A pool with low liquidity (under $50k) or with no trades in the last hour can be far from where a fill would happen. Such rows (and pools with fewer than 5 trades in the last hour or whose last trade was more than 30 minutes ago) are tagged `Low liquidity` / `Stale price` and read `Not comparable`.

@@ -50,7 +50,7 @@ export function Footer() {
   const { t } = useT();
   return (
     <footer className="site">
-      <span translate="no">Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a></span> · {t("footer.rest")}
+      <span translate="no">Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">CoinGecko API</a></span> · {t("footer.rest")} · <a href="https://github.com/yoppy0202/truepeg-app" target="_blank" rel="noopener">{t("footer.src")}</a>
     </footer>
   );
 }
