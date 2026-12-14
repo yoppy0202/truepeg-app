@@ -3,7 +3,7 @@
 **Is that premium real?** Most trackers show you the gap between a tokenized stock on Solana and the real share. TruePeg checks whether you can trust that gap: it compares the pool with 24/7 futures at the same moment, waits until a gap has lasted 10 minutes before calling it a premium or discount, and shows how much you can actually trade at that price.
 
 - Live demo: https://truepeg.onrender.com
-- Demo video: https://youtu.be/G5DMYIKP0v4
+- Demo video: https://youtu.be/Pg1rcK2YmM0
 - Track: Long Tail — Trading & Financial Markets (Superteam × CoinGecko hackathon, Solana)
 - Source: https://github.com/yoppy0202/truepeg-app · Data by [CoinGecko API](https://www.coingecko.com/en/api)
 
