@@ -7,7 +7,7 @@ export const EXACT: Record<string, string> = {
   "Next multiplier": "次の倍率",
   "Flow through this token (turnover vs liquidity)": "このトークンの取引量（流動性に対する出来高）",
   "Market open": "取引中",
-  "Market closed": "休場中",
+  "Outside regular and extended hours": "通常取引・時間外取引の外",
   "Pre-market": "プレマーケット",
   "After hours": "時間外取引",
   "Liquidity unavailable": "流動性を取得できません",
@@ -63,7 +63,7 @@ export const EXACT: Record<string, string> = {
 };
 
 const PATTERNS: [RegExp, (m: RegExpMatchArray) => string][] = [
-  [/^Market closed · opens in (.+)$/, (m) => `休場中 · 開場まで ${m[1]}`],
+  [/^Outside regular and extended hours · Regular session in (.+)$/, (m) => `通常取引・時間外取引の外 · 通常取引まで ${m[1]}`],
   [/^(.+) in the main pool(.*)$/, (m) => `メインのプールに ${m[1]}${m[2]
     .replace(" (verified onchain)", "（オンチェーンで確認済み）")
     .replace(" (onchain; the displayed figure is much higher)", "（オンチェーン。表示額はこれよりかなり大きい）")

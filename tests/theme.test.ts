@@ -133,7 +133,8 @@ describe("辞書: 英語と日本語のキーが一致する", () => {
   });
   it("サーバー由来の英文: 訳せるものは訳し、訳せないものは英語のまま", () => {
     expect(dynamic("ja", "Market hours")).toBe("市場の時間");
-    expect(dynamic("ja", "Market closed · opens in 5h 38m")).toBe("休場中 · 開場まで 5h 38m");
+    expect(dynamic("ja", "Outside regular and extended hours · Regular session in 5h 38m")).toBe("通常取引・時間外取引の外 · 通常取引まで 5h 38m");
+    expect(dynamic("ja", "Outside regular and extended hours")).toBe("通常取引・時間外取引の外");
     expect(dynamic("ja", "some sentence nobody translated")).toBe("some sentence nobody translated");
     expect(dynamic("en", "Market hours")).toBe("Market hours");
     expect(dynamic("ja", "The 40 newest pools were all created in the last 4 hours.")).toContain("40");
