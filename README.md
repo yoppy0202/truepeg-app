@@ -9,7 +9,7 @@
 
 ![TruePeg Board: tokenized stocks against the futures reference, with a confidence range](docs/screens/board.png)
 
-*The Board, from the live site (2026-12-13 03:17 UTC, US market closed). The small figure to the right of each bar is that row's confidence range (for example ±0.63%).*
+*The Board, from the live site (2026-12-13 03:17 UTC, Saturday 22:17 in New York: outside regular and extended hours). The small figure to the right of each bar is that row's confidence range (for example ±0.63%).*
 
 ## What makes it different
 
@@ -89,7 +89,7 @@ For `Pool and quote differ` the note reads: "The onchain pool trades N% from the
 
 | Check | OK | Caution | Warning |
 |---|---|---|---|
-| Market hours | Market open | Pre-market / After hours | Market closed (with the time until it opens) |
+| Market hours | Market open | Pre-market / After hours | Outside regular and extended hours (with the time until the regular session) |
 | Liquidity (main pool) | $500,000 or more | $50,000 or more | under $50,000 |
 | Price freshness (last trade) | within 5 minutes | within 1 hour | over 1 hour |
 | Next multiplier | none | activates within 24 hours | within 15 minutes before or after its activation time |
@@ -215,7 +215,7 @@ More detail:
 - **Jupiter quotes are reference values** at the moment of the request, not guaranteed fills. Large sizes can return no route ("No route at this size").
 - **Onchain liquidity is read for the main pool of each token and the $10k+ pools of a Token page.** Pools of the DEXes listed above that the method cannot read stay `unverified`.
 - **The 15-minute window around a multiplier change is TruePeg's choice.** xStocks' documentation advises pausing around an activation time for a brief window but gives no length.
-- **US market hours** follow NYSE's official holiday and early-close calendar, checked through 2027-12-31. Nasdaq's extended hours on early-close days are unconfirmed.
+- **US market hours** follow NYSE's official holiday and early-close calendar, checked through 2027-12-31. Nasdaq's extended hours on early-close days are unconfirmed. Some venues also trade overnight (since 2026-12-07) and on weekends (reportedly, since 2026-12-12); TruePeg labels those hours "Outside regular and extended hours" and does not use the stock's own price then. The futures reference is unaffected.
 - **Public RPC and API limits.** The default Solana RPC is rate-limited; set `SOLANA_RPC_URL` for anything beyond a demo.
 - Not financial advice; no trading signals.
 

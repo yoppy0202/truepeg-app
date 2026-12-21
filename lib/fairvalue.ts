@@ -45,7 +45,8 @@ export const EARLY_CLOSE_LATE_END = 17 * 60;
 export const CALENDAR_VERIFIED_THROUGH = "2027-12-31";
 
 /**
- * 米国市場の状態（NYSE/Nasdaq）。取引時間 9:30–16:00 ET、時間外 4:00–9:30 と 16:00–20:00、それ以外と週末・休場日は休場。
+ * 米国市場の状態（NYSE/Nasdaq）。取引時間 9:30–16:00 ET、時間外 4:00–9:30 と 16:00–20:00、それ以外と週末・休場日は "closed"（通常取引・時間外取引の外）。
+ * 夜間（21:00〜4:00 ET）と週末は一部の取引所・ATS で取引があるが、ここでは時刻表に入れない（表示は文言だけで対応）。
  * 短縮日は取引時間が 13:00 ET に終わり、その後の時間外は 17:00 ET まで（NYSE 系。Nasdaq は未確認）。
  */
 export function marketState(nowMs: number): MarketState {
@@ -75,8 +76,8 @@ export function marketState(nowMs: number): MarketState {
 
 export type MarketInfo = {
   state: MarketState;
-  /** 画面の表記: Market open / Pre-market / After hours / Market closed */
-  label: "Market open" | "Pre-market" | "After hours" | "Market closed";
+  /** 画面の表記: Market open / Pre-market / After hours / Outside regular and extended hours */
+  label: "Market open" | "Pre-market" | "After hours" | "Outside regular and extended hours";
   /** 次に取引時間（regular）が始まるまでの分。取引時間中は null */
   opensInMin: number | null;
 };
@@ -95,9 +96,9 @@ export function marketInfo(nowMs: number): MarketInfo {
   const STEP = 5 * 60_000;
   let t = Math.ceil(nowMs / STEP) * STEP;
   for (let i = 0; i < 12 * 24 * 10; i++, t += STEP) {
-    if (marketState(t) === "regular") return { state, label: "Market closed", opensInMin: Math.round((t - nowMs) / 60_000) };
+    if (marketState(t) === "regular") return { state, label: "Outside regular and extended hours", opensInMin: Math.round((t - nowMs) / 60_000) };
   }
-  return { state, label: "Market closed", opensInMin: null };
+  return { state, label: "Outside regular and extended hours", opensInMin: null };
 }
 
 import { MIN_TRADES_H1, THIN_RESERVE_USD } from "./params";

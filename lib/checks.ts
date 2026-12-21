@@ -18,12 +18,12 @@ export const usdShort = (x: number) => (x >= 1e6 ? `$${(x / 1e6).toFixed(1)}M` :
 export function marketCheck(nowMs: number): CheckItem {
   const mi = marketInfo(nowMs);
   if (mi.label === "Market open") return { key: "market", name: "Market hours", level: "OK", reason: "Market open" };
-  if (mi.label === "Market closed")
+  if (mi.label === "Outside regular and extended hours")
     return {
       key: "market",
       name: "Market hours",
       level: "Warning",
-      reason: mi.opensInMin === null ? "Market closed" : `Market closed · opens in ${durationLabel(mi.opensInMin)}`,
+      reason: mi.opensInMin === null ? "Outside regular and extended hours" : `Outside regular and extended hours · Regular session in ${durationLabel(mi.opensInMin)}`,
     };
   return { key: "market", name: "Market hours", level: "Caution", reason: mi.label };
 }

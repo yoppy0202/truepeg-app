@@ -100,7 +100,12 @@ describe("Checks の 5 項目のしきい値（境界値）", () => {
     expect(at("2026-12-02T22:00:00Z").reason).toBe("After hours"); // 17:00 ET
     const closed = at("2026-12-03T07:03:00Z"); // 木 02:03 ET → 9:30 ET まで 7h 27m
     expect(closed.level).toBe("Warning");
-    expect(closed.reason).toBe("Market closed · opens in 7h 27m");
+    expect(closed.reason).toBe("Outside regular and extended hours · Regular session in 7h 27m");
+    // 2026-12-07 以降は夜間にも一部の取引所で取引があるので、「休場」「closed」と断定しない
+    expect(closed.reason).not.toMatch(/closed/i);
+    const weekend = at("2026-12-13T03:17:00Z"); // 土 22:17 ET（週末の取引がある時間帯）
+    expect(weekend.level).toBe("Warning");
+    expect(weekend.reason).not.toMatch(/closed/i);
   });
 
   it("休場日・週末をまたぐ「次の開始」", () => {

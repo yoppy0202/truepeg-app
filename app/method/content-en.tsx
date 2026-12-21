@@ -86,7 +86,7 @@ export function MethodEn() {
 
     <h2>Check a trade: the five checks</h2>
     <ul>
-      <li><strong>Market hours</strong>: open = OK; pre-market / after hours = Caution; closed = Warning (with the time until it opens).</li>
+      <li><strong>Market hours</strong>: open = OK; pre-market / after hours = Caution; outside regular and extended hours (overnight, weekend, holiday) = Warning (with the time until the regular session). Some venues trade overnight and on weekends, but thinly, so the Warning stays.</li>
       <li><strong>Liquidity (main pool)</strong>: {k(THRESHOLDS.liquidityOk)} or more = OK; {k(THRESHOLDS.liquidityCaution)} or more = Caution; under that = Warning.</li>
       <li><strong>Price freshness (last trade)</strong>: within 5 minutes = OK; within 1 hour = Caution; over 1 hour = Warning.</li>
       <li><strong>Next multiplier</strong>: none = OK; activates within 24 hours = Caution; within 15 minutes before or after its activation time = Warning. xStocks&apos; documentation advises pausing around an activation but gives no length; 15 minutes is TruePeg&apos;s choice.</li>
@@ -150,6 +150,9 @@ export function MethodEn() {
     <h2>US market hours</h2>
     <p>
       Holidays and early closes follow NYSE&apos;s official calendar (nyse.com/trade/hours-calendars), checked through {CALENDAR_VERIFIED_THROUGH}; later dates use weekday and clock only. On early-close days NYSE American/Arca/National/Texas late sessions end at 5:00 pm ET; Nasdaq&apos;s extended hours on those days are unconfirmed.
+    </p>
+    <p>
+      The schedule above covers the regular session and the pre-market and after-hours sessions only. Since 7 December 2026 some US venues have also traded overnight (about 9:00 pm to 4:00 am ET on weekdays), and since 12 December a few venues have reportedly traded on weekends (secondary reports). Those hours are labelled &quot;Outside regular and extended hours&quot;, and the stock itself may still be trading, thinly. The reference price is a futures price that trades 24/7, so the comparison is not affected. TruePeg does not use the stock&apos;s own overnight or weekend price.
     </p>
     </>
   );
